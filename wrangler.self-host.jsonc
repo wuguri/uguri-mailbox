@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "uguri-mailbox",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true, "html_handling": "none" },
+  "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false } },
+  "logpush": false,
+  "triggers": { "crons": ["17 * * * *"] },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "uguri-mailbox-db",
+    "database_id": "e140ca99-b475-44d5-8a2e-f11209053d2b",
+    "migrations_dir": "migrations"
+  }],
+  "vars": {
+    "PUBLIC_BASE_URL": "https://uguri-mailbox.heejoong13.workers.dev",
+    "IMAGE_UPLOADS": "on",
+    "KEY_EPOCH": "0",
+    "SIGNUP_OPEN": "invite",
+    "TURNSTILE_SITEKEY": "0x4AAAAAAGXMKXXZk7rOfKMC"
+  }
+}
