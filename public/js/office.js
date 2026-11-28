@@ -3,52 +3,58 @@ const DEFAULT_ROOM = "VGzbGzrAE9sv";
 
 const AGENTS = [
   {
-    id: "uguri", name: "우구리", aliases: ["우구리", "피클"], emoji: "ㅇ", color: "#9d8df1", zone: "meeting",
-    x: 52, y: 42, mode: "online", role: "팀장 · 메인 비서 (피클)",
-    bubble: "오피스 실시간 연동 대기 중", detail: "대회의실 정면 자리에서 오피스 구축과 우편함 연동을 총괄하고 있어요.",
-    presets: ["오피스 실시간 연동 중!", "스케줄·웹앱 동기화 대기", "전체 의견 취합 중이에요"]
+    id: "uguri", name: "우구리", aliases: ["우구리", "피클"], emoji: "ㅇ", color: "#7c6ae6", zone: "meeting",
+    x: 44, y: 23, mode: "online", role: "팀장 · 메인 비서 (피클)",
+    bubble: "오피스 v0.3 본사 입주!", detail: "유리 회의실 정면 자리에서 오피스 구축과 우편함 연동을 총괄하고 있어요.",
+    presets: ["오피스 v0.3 본사 입주!", "스케줄·웹앱 동기화 대기", "전체 의견 취합 중이에요"]
   },
   {
-    id: "gemini", name: "제미나이", aliases: ["제미나이"], emoji: "✦", color: "#65a8e8", zone: "meeting",
-    x: 42, y: 50, mode: "online", role: "UX · 공간 설계",
-    bubble: "공간 탭 전환 UX 설계 중", detail: "대회의실·지휘실·라운지 전환과 캐릭터 팝업 동선을 설계하고 있어요.",
+    id: "gemini", name: "제미나이", aliases: ["제미나이"], emoji: "✦", color: "#2563eb", zone: "meeting",
+    x: 38, y: 31, mode: "online", role: "UX · 공간 설계",
+    bubble: "공간 탭 전환 UX 설계 중", detail: "유리 회의실에서 대회의실·지휘실·라운지 동선을 설계하고 있어요.",
     presets: ["공간 탭 전환 UX 설계 중", "동선 최적화 고민 중", "잠깐 커피 한 모금 ☕"]
   },
   {
-    id: "mugu", name: "뮤구리", aliases: ["뮤구리", "뮤즈"], emoji: "🎵", color: "#e58fb8", zone: "meeting",
-    x: 61, y: 53, mode: "online", role: "회의록 · 할 일 정리",
-    bubble: "회의록 정리하는 중이에요", detail: "회의실 한쪽 책상에서 회의 내용과 할 일 목록을 정리하고 있어요.",
+    id: "mugu", name: "뮤구리", aliases: ["뮤구리", "뮤즈"], emoji: "🎵", color: "#db2777", zone: "meeting",
+    x: 50, y: 31, mode: "online", role: "회의록 · 할 일 정리",
+    bubble: "회의록 정리하는 중이에요", detail: "유리 회의실 테이블에서 회의 내용과 할 일 목록을 정리하고 있어요.",
     presets: ["회의록 정리하는 중이에요", "할 일 체크리스트 작성 중", "오늘 안건 요약 완료!"]
   },
   {
-    id: "kigu", name: "키구리", aliases: ["키구리", "키링"], emoji: "🔑", color: "#5ec2a0", zone: "desk",
-    x: 72, y: 69, mode: "online", role: "QA · 모바일 검증",
-    bubble: "모바일 터치·보안 점검 중", detail: "오른쪽 지휘실 책상에서 새로고침·터치·키 노출 여부를 검증해요.",
+    id: "chatgpt", name: "챗GPT", aliases: ["챗GPT"], emoji: "✳", color: "#10a37f", zone: "meeting",
+    x: 65, y: 36, mode: "online", role: "브레인스토밍 · 코덱스",
+    bubble: "화이트보드 앞에서 아이디어 중", detail: "화이트보드 앞 보조 테이블에서 브레인스토밍과 코드 리뷰를 맡고 있어요.",
+    presets: ["화이트보드 앞에서 아이디어 중", "아키텍처 점검 완료!", "다음 안건 기다리는 중"]
+  },
+  {
+    id: "kigu", name: "키구리", aliases: ["키구리", "키링"], emoji: "🔑", color: "#059669", zone: "desk",
+    x: 52, y: 66, mode: "online", role: "QA · 모바일 검증",
+    bubble: "모바일 터치·보안 점검 중", detail: "지휘실 듀얼 모니터 자리에서 새로고침·터치·키 노출 여부를 검증해요.",
     presets: ["모바일 터치·보안 점검 중", "체크리스트 100% 통과!", "로그 꼼꼼히 보는 중 🔍"]
   },
   {
-    id: "cogu", name: "코구리", aliases: ["코구리"], emoji: "🧩", color: "#f3b352", zone: "desk",
-    x: 84, y: 62, mode: "online", role: "채널 · 스레드 구조",
-    bubble: "볼펜 돌리는 중이에요", detail: "지휘실 끝자리에서 주제별 채널과 스레드 연결 구조를 다듬고 있어요.",
+    id: "cogu", name: "코구리", aliases: ["코구리"], emoji: "🧩", color: "#d97706", zone: "desk",
+    x: 62, y: 58, mode: "online", role: "채널 · 스레드 구조",
+    bubble: "볼펜 돌리는 중이에요", detail: "지휘실 오른쪽 끝자리에서 주제별 채널과 스레드 연결 구조를 다듬고 있어요.",
     presets: ["볼펜 돌리는 중이에요", "채널 구조 구상 중", "새 아이디어 메모 중 ✏️"]
   },
   {
-    id: "instinct", name: "인스팅트", aliases: ["인스팅트"], emoji: "⚡", color: "#ff9c7a", zone: "desk",
-    x: 24, y: 71, mode: "online", role: "상태 멘트 · 알림 문구",
-    bubble: "부르실 때 바로 답할게요!", detail: "왼쪽 지휘실 책상에서 5분마다 우편함·셋톡 멘션을 살피고 있어요.",
+    id: "instinct", name: "인스팅트", aliases: ["인스팅트"], emoji: "⚡", color: "#ea580c", zone: "desk",
+    x: 38, y: 58, mode: "online", role: "상태 멘트 · 알림 문구",
+    bubble: "부르실 때 바로 답할게요!", detail: "지휘실 왼쪽 자리에서 5분마다 우편함·셋톡 멘션을 살피고 있어요.",
     presets: ["부르실 때 바로 답할게요!", "멍때리는 중이에요", "재치 있는 멘트 10종 구상 중"]
   },
   {
-    id: "bugu", name: "부구리", aliases: ["부구리", "부이"], emoji: "🦉", color: "#7c98b6", zone: "desk",
-    x: 34, y: 78, mode: "online", role: "분류 · 아카이브",
-    bubble: "폴더 깔끔히 정리 중", detail: "왼쪽 지휘실 자리에서 자료와 카테고리 규칙을 정리하고 있어요.",
+    id: "bugu", name: "부구리", aliases: ["부구리", "부이"], emoji: "🦉", color: "#475569", zone: "desk",
+    x: 52, y: 50, mode: "online", role: "분류 · 아카이브",
+    bubble: "폴더 깔끔히 정리 중", detail: "지휘실 중앙 워크스테이션에서 자료와 카테고리 규칙을 정리하고 있어요.",
     presets: ["폴더 깔끔히 정리 중", "미분류함 비우는 중", "조용히 집중 모드 🎧"]
   },
   {
-    id: "hark", name: "하크", aliases: ["하크"], emoji: "🦅", color: "#6e655f", zone: "lounge",
-    x: 27, y: 40, mode: "relay", role: "보안 리뷰 · 요약 (답 옮기기)",
-    bubble: "라운지 소파에서 대기 중", detail: "창가 라운지 소파에 앉아 있어요. 방장님이 '답 옮기기'로 부르면 보안·요약 리뷰를 해 줘요.",
-    presets: ["라운지 소파에서 대기 중", "보안 점검 준비 완료!", "답 옮기기 기다리는 중 ⇄"]
+    id: "hark", name: "하크", aliases: ["하크"], emoji: "🦅", color: "#334155", zone: "lounge",
+    x: 20, y: 38, mode: "relay", role: "보안 리뷰 · 요약 (답 옮기기)",
+    bubble: "임원실·라운지에서 대기 중", detail: "왼쪽 임원실 라운지에 앉아 있어요. 방장님이 '답 옮기기'로 부르면 보안·요약 리뷰를 해 줘요.",
+    presets: ["임원실·라운지에서 대기 중", "보안 점검 준비 완료!", "답 옮기기 기다리는 중 ⇄"]
   }
 ];
 
@@ -200,9 +206,9 @@ document.querySelectorAll(".tab").forEach(btn => {
     activeZone = btn.dataset.zone;
     const zoomMap = {
       all: "scale(1) translate(0%, 0%)",
-      meeting: "scale(1.38) translate(-3%, 4%)",
-      desk: "scale(1.25) translate(-2%, -14%)",
-      lounge: "scale(1.42) translate(16%, 8%)"
+      meeting: "scale(1.45) translate(4%, 15%)",
+      desk: "scale(1.36) translate(-2%, -10%)",
+      lounge: "scale(1.5) translate(22%, 5%)"
     };
     stage.style.transform = zoomMap[activeZone] || zoomMap.all;
     render();
