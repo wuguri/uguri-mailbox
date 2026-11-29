@@ -161,7 +161,6 @@
       renderFeed();
       var feedNode = $("feed");
       feedNode.scrollTop = feedNode.scrollHeight;
-      markSeen();
     }
     if (tab === "cal") renderCalendar();
     if (tab === "memo") renderMemos();
@@ -730,6 +729,13 @@
     badge.textContent = n > 99 ? "99+" : String(n);
     renderZoneBadges();
     renderBell();
+
+    var chatTab = document.querySelector('.tabbtn[data-tab="chat"]');
+    if (chatTab) {
+      var oldTabCount = chatTab.querySelector(".tab-count");
+      if (oldTabCount) oldTabCount.remove();
+      if (n) chatTab.appendChild(el("span", "tab-count", n > 99 ? "99+" : String(n)));
+    }
   }
 
   function renderZoneBadges() {
@@ -1221,6 +1227,12 @@
       syncZoneFilter();
       renderAgents();
       renderFeed();
+    });
+
+    $("markAllRead").addEventListener("click", function () {
+      markSeen();
+      renderFeed();
+      toast("모두 읽음으로 표시했어요");
     });
 
     $("replyCancel").addEventListener("click", function () {
