@@ -420,6 +420,156 @@
     return { room: roomMatch ? roomMatch[1] : DEFAULT_ROOM, key: keyMatch[1] };
   }
 
+  /* ---------- v23: 주인님 1명으로 연결 ----------
+     참가자를 새로 만들지 않고, 우편함 방장 자리(주인님, is_owner=1)의 열쇠를 한 번 발급받아 쓴다.
+     발급에는 공간 열쇠(ams_)가 필요한데, ① 이 기기 우편함이 '열쇠 기억하기'로 기억해 둔 값을 같은 주소의
+     localStorage에서 읽거나 ② 붙여넣은 값을 그 요청 한 번에만 쓴다. 공간 열쇠는 어디에도 저장하지 않고,
+     주소에 붙이지 않으며(헤더 Bearer), 받은 열쇠(amk_)만 기존 방식대로 보관한다. */
+  var SPACE_KEY_LS = "arsen.mailbox.v2.space_key";
+  var SPACE_REMEMBER_LS = "arsen.mailbox.v2.remember_space";
+  var SPACE_KEY_RE = /^ams_[A-Za-z0-9_-]{16,80}$/;
+
+  function rememberedSpaceKey() {
+    try {
+      if (window.localStorage.getItem(SPACE_REMEMBER_LS) !== "1") return "";
+      var saved = window.localStorage.getItem(SPACE_KEY_LS);
+      return SPACE_KEY_RE.test(String(saved || "")) ? saved : "";
+    } catch (e) { return ""; }
+  }
+
+  function parseSpaceInput(raw) {
+    var s = String(raw || "").trim();
+    if (!s) return null;
+    if (SPACE_KEY_RE.test(s)) return { key: s, room: "" };
+    var keyMatch = s.match(/(ams_[A-Za-z0-9_-]{16,80})/);
+    if (!keyMatch) return null;
+    var roomMatch = s.match(/\/r\/([A-Za-z0-9_-]+)/);
+    return { key: keyMatch[1], room: roomMatch ? roomMatch[1] : "" };
+  }
+
+  function apiJson(path, spaceKey, method, body) {
+    var headers = { authorization: "Bearer " + spaceKey };
+    if (body !== undefined) headers["content-type"] = "application/json";
+    return fetch(path, {
+      method: method || "GET",
+      headers: headers,
+      credentials: "omit",
+      cache: "no-store",
+      body: body === undefined ? undefined : JSON.stringify(body)
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) {
+          var error = new Error((data && data.error) || ("HTTP " + res.status));
+          error.status = res.status;
+          error.code = (data && data.error) || "";
+          throw error;
+        }
+        return data;
+      });
+    });
+  }
+
+  /* 내 자리(방장 참가자)의 새 열쇠를 발급받는다. 서버는 공간 열쇠 소유자에게만, 그 방의 방장 자리만 재발급한다. */
+  function mintOwnerSeat(spaceKey, wantedRoom) {
+    return apiJson("/api/rooms", spaceKey).then(function (list) {
+      var rooms = (list && list.rooms) || [];
+      var byId = function (id) {
+        for (var i = 0; i < rooms.length; i++) if (rooms[i].room_id === id) return rooms[i];
+        return null;
+      };
+      var pick = (wantedRoom && byId(wantedRoom)) || byId(DEFAULT_ROOM) || rooms[0] || null;
+      if (!pick) throw new Error("우편함에 방이 없어요");
+      var seats = pick.participants || [];
+      var owner = null;
+      for (var s = 0; s < seats.length; s++) if (seats[s] && seats[s].is_owner) { owner = seats[s]; break; }
+      if (!owner) throw new Error("방장 자리를 찾지 못했어요");
+      var path = "/api/rooms/" + encodeURIComponent(pick.room_id) +
+        "/participants/" + encodeURIComponent(owner.participant_id) + "/reissue";
+      return apiJson(path, spaceKey, "POST", { delivery: "header" }).then(function (seat) {
+        var key = seat && seat.key;
+        if (typeof key !== "string" || key.indexOf("amk_") !== 0) throw new Error("열쇠를 받지 못했어요");
+        return { room: pick.room_id, roomName: pick.name || "", key: key };
+      });
+    });
+  }
+
+  var srvBusy = false;
+  function showSrvError(msg) {
+    var err = $("srvErr");
+    err.textContent = msg;
+    err.classList.add("show");
+  }
+  function setSrvBusy(on) {
+    srvBusy = on;
+    var owner = $("srvOwner"), save = $("srvSave");
+    if (owner) { owner.disabled = on; owner.textContent = on ? "연결 중…" : "👑 주인님으로 연결"; }
+    if (save) save.disabled = on;
+  }
+  function ownerHint() {
+    var hint = $("srvOwnerHint");
+    if (!hint) return;
+    hint.textContent = rememberedSpaceKey()
+      ? "이 기기 우편함 열쇠가 기억돼 있어요. 한 번만 누르면 주인님 자리로 연결돼요."
+      : "우편함 열쇠가 기억돼 있지 않아요. 아래 칸에 공간 열쇠(ams_…)나 참가자 열쇠(amk_…)를 붙여넣고 연결해 주세요.";
+  }
+
+  function finishConnect(conn, remember, asOwner) {
+    var prevRoom = state.conn ? state.conn.room : "";
+    saveConn(conn, remember);
+    state.conn = conn;
+    $("keyInput").value = "";
+    closeSheet("serverBackdrop");
+    state.messages = [];
+    state.next = 0;
+    state.lastSync = 0;
+    state.error = "";
+    if (prevRoom && prevRoom !== conn.room) {
+      state.seen = 0;
+      storeDel(connStoreKind(), LS.seen);
+      storeDel(connStoreKind(), LS.sync);
+    }
+    renderConn();
+    syncMailbox({ full: true }).then(function () {
+      if (!state.error) toast(((asOwner || state.meName === "주인님") ? "주인님으로 연결됐어요 · " : "연결됐어요 · ") + (state.roomName || "우편함"));
+    });
+  }
+
+  function connectOwner(spaceKey, wantedRoom, remember) {
+    setSrvBusy(true);
+    mintOwnerSeat(spaceKey, wantedRoom).then(function (seat) {
+      spaceKey = "";
+      setSrvBusy(false);
+      finishConnect({ room: seat.room, key: seat.key }, remember, true);
+    }).catch(function (err) {
+      spaceKey = "";
+      setSrvBusy(false);
+      var code = err && err.code;
+      if (code === "forbidden") showSrvError("공간 열쇠가 맞지 않아요. 우편함 앱의 공간 열쇠를 다시 확인해 주세요.");
+      else if (code === "rate_limited") showSrvError("요청이 잠깐 막혔어요. 1분 뒤에 다시 눌러 주세요.");
+      else showSrvError("주인님 자리로 연결하지 못했어요 (" + ((err && err.message) || err) + ")");
+    });
+  }
+
+  function startConnect(ownerPreferred) {
+    if (srvBusy) return;
+    $("srvErr").classList.remove("show");
+    var rememberBox = $("srvRemember");
+    var remember = !rememberBox || rememberBox.checked;
+    var raw = String($("keyInput").value || "").trim();
+    var participant = parseConn(raw);
+    if (participant) { finishConnect(participant, remember, false); return; }
+    var space = parseSpaceInput(raw);
+    if (space) { connectOwner(space.key, space.room, remember); return; }
+    if (ownerPreferred) {
+      var remembered = rememberedSpaceKey();
+      if (remembered) { connectOwner(remembered, "", remember); return; }
+      showSrvError("우편함 열쇠가 이 기기에 기억돼 있지 않아요. 우편함 앱에서 '이 기기 열쇠 기억하기'를 켜거나, 공간 열쇠(ams_…)를 아래 칸에 붙여넣고 다시 눌러 주세요.");
+      $("keyInput").focus();
+      return;
+    }
+    showSrvError("연결할 열쇠를 아래 칸에 붙여넣어 주세요.");
+  }
+
   function openSheet(id) { $(id).hidden = false; }
   function closeSheet(id) { $(id).hidden = true; }
 
@@ -427,6 +577,8 @@
     $("srvErr").classList.remove("show");
     var rememberBox = $("srvRemember");
     if (rememberBox) rememberBox.checked = !(state.conn && connStoreKind() === "session");
+    setSrvBusy(false);
+    ownerHint();
     openSheet("serverBackdrop");
   }
 
@@ -443,8 +595,8 @@
     $("statusText").textContent = on ? "ON" : "미연결";
 
     $("connSub").textContent = on
-      ? "방 '" + (state.roomName || "우편함") + "' 실시간 연결 · 5분마다 자동 확인"
-      : "열쇠를 한 번 연결하면 말풍선·대화가 실제 우편함과 이어져요";
+      ? (state.meName ? state.meName + "으로 연결 · " : "") + "방 '" + (state.roomName || "우편함") + "' · 5분마다 자동 확인"
+      : "👑 주인님으로 연결하면 말풍선·대화가 실제 우편함과 이어져요";
   }
 
   function syncPill() {
@@ -2246,34 +2398,10 @@
 
     $("srvClose").addEventListener("click", function () { closeSheet("serverBackdrop"); });
     $("serverBackdrop").addEventListener("click", function (e) { if (e.target === this) closeSheet("serverBackdrop"); });
-    $("srvSave").addEventListener("click", function () {
-      var parsed = parseConn($("keyInput").value);
-      var err = $("srvErr");
-      if (!parsed) {
-        err.textContent = "참가자 링크(/r/…/#k=amk_…) 또는 amk_ 열쇠를 정확히 붙여넣어 주세요.";
-        err.classList.add("show");
-        return;
-      }
-      err.classList.remove("show");
-      var prevRoom = state.conn ? state.conn.room : "";
-      var rememberBox = $("srvRemember");
-      saveConn(parsed, !rememberBox || rememberBox.checked);
-      state.conn = parsed;
-      $("keyInput").value = "";
-      closeSheet("serverBackdrop");
-      state.messages = [];
-      state.next = 0;
-      state.lastSync = 0;
-      state.error = "";
-      if (prevRoom && prevRoom !== parsed.room) {
-        state.seen = 0;
-        storeDel(connStoreKind(), LS.seen);
-        storeDel(connStoreKind(), LS.sync);
-      }
-      renderConn();
-      syncMailbox({ full: true }).then(function () {
-        if (!state.error) toast("연결됐어요 · " + (state.roomName || "우편함"));
-      });
+    $("srvOwner").addEventListener("click", function () { startConnect(true); });
+    $("srvSave").addEventListener("click", function () { startConnect(false); });
+    $("keyInput").addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); startConnect(false); }
     });
     $("srvDisconnect").addEventListener("click", function () {
       /* 열쇠·대화 캐시·동기화 흔적을 두 저장소 모두에서 지운다 */

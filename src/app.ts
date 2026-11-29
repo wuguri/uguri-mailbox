@@ -428,7 +428,10 @@ export async function authenticate(
       " s.id AS space_id,s.request_day,s.request_count,s.request_write_estimate,s.request_minute,s.request_minute_count," +
       " CASE WHEN s.id IS NULL THEN 30 ELSE s.retention_days END AS retention_days,COALESCE(s.retention_rev,0) AS retention_rev" +
       " FROM participants p JOIN rooms r ON r.id = p.room_id LEFT JOIN spaces s ON s.id=r.owner_id" +
-      " WHERE (s.id IS NULL OR s.status='active') AND p.is_owner=0 AND p.key_hash = ? AND p.revoked = 0 AND p.key_epoch = ?",
+      // The room's owner seat (is_owner=1) is included on purpose: the office signs in as 희중 님 himself with a
+      // key the space owner issued for that seat (v23). Its stored hash is a random internal key until then, so
+      // no request can match it before the owner reissues it; the key is header-only like every person's.
+      " WHERE (s.id IS NULL OR s.status='active') AND p.key_hash = ? AND p.revoked = 0 AND p.key_epoch = ?",
   )
     .bind(hash, epoch)
     .first<Participant>();
@@ -1080,14 +1083,15 @@ async function ownedParticipant(env: Env, owner: string, roomId: string, pid: st
   return { roomName, ...row };
 }
 
-export function issued(base: string, roomId: string, roomName: string, pid: string, name: string, kind: string, key: string, atype: string, delivery?: string, interval?: number) {
+export function issued(base: string, roomId: string, roomName: string, pid: string, name: string, kind: string, key: string, atype: string | null, delivery?: string, interval?: number) {
   return {
     participant_id: pid,
     name,
     kind,
     key,
     human_link: humanLink(base, roomId, key),
-    assistant_text: assistantText(base, roomId, key, name, roomName, atype, delivery, interval),
+    // A person's seat has no ai_type; only an assistant's connection text reads it.
+    assistant_text: assistantText(base, roomId, key, name, roomName, atype ?? "", delivery, interval),
   };
 }
 

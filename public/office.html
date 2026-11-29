@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="우구리 오피스" />
   <title>우구리 AI 오피스 v1.0 · 희중님 전용</title>
-  <link rel="stylesheet" href="/css/office.css?v=22" />
+  <link rel="stylesheet" href="/css/office.css?v=23" />
 </head>
 <body>
   <div class="app">
@@ -271,9 +271,11 @@
         <button class="sheet-close" type="button" id="srvClose" aria-label="닫기">✕</button>
       </div>
       <div class="sheet-box">
-        우편함 방의 <b>참가자 링크</b>(<code>/r/방번호/#k=amk_…</code>)나 <b>열쇠</b>(<code>amk_…</code>)를 한 번만 붙여넣으세요.
-        <p class="hint-sm">열쇠는 화면·주소창에는 남지 않아요. 저장 위치는 아래에서 고를 수 있어요.</p>
-        <input class="key-input" id="keyInput" type="password" placeholder="/r/VGzbGzrAE9sv/#k=amk_… 또는 amk_…" autocapitalize="off" autocomplete="off" spellcheck="false" />
+        <b>주인님 1명으로 연결</b> — 참가자를 새로 만들지 않고, 우편함에서 <b>내 자리(주인님)</b> 그대로 읽고 써요.
+        <p class="hint-sm" id="srvOwnerHint">이 기기 우편함에 열쇠가 기억돼 있으면 열쇠 없이 1탭으로 연결돼요.</p>
+        <div class="sheet-or"><span>또는 열쇠로 직접 연결</span></div>
+        <p class="hint-sm">우편함 <b>공간 열쇠</b>(<code>ams_…</code>), <b>참가자 열쇠</b>(<code>amk_…</code>), 또는 연결 링크(<code>/r/방번호/#k=…</code>)를 한 번만 붙여넣으세요. 공간 열쇠는 내 자리 열쇠로 바꿔 쓰고 바로 버리며, 화면·주소창·저장소에 남기지 않아요.</p>
+        <input class="key-input" id="keyInput" type="password" placeholder="ams_… / amk_… / r/…/#k=…" autocapitalize="off" autocomplete="off" spellcheck="false" />
         <label class="remember-row">
           <input id="srvRemember" type="checkbox" checked />
           <span class="remember-label">이 기기에 기억</span>
@@ -282,7 +284,8 @@
         <div class="err-msg" id="srvErr"></div>
       </div>
       <div class="sheet-actions">
-        <button class="btn-solid full" type="button" id="srvSave">연결 &amp; 불러오기</button>
+        <button class="btn-solid full owner-btn" type="button" id="srvOwner">👑 주인님으로 연결</button>
+        <button class="btn-ghost full" type="button" id="srvSave">열쇠로 연결</button>
         <button class="btn-ghost full" type="button" id="srvDisconnect">연결 해제</button>
       </div>
     </div>
@@ -429,6 +432,6 @@
 
   <div class="toast" id="toast" hidden></div>
 
-  <script src="/js/office.js?v=22" defer></script>
+  <script src="/js/office.js?v=23" defer></script>
 </body>
 </html>

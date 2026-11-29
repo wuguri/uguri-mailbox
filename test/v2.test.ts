@@ -70,6 +70,8 @@ type Reply = {
     last_seen_at: number | null;
   }[];
   messages: { id: number; text: string; participant_id: string; relayed_for: string | null; relay_label: string | null }[];
+  me: { id: string; name: string; kind: string };
+  image: { mime: string; bytes: number; width: number; height: number };
 };
 function call(path: string, method = "GET", key?: string, body?: unknown, bindings: Env = local) {
   const headers: Record<string, string> = { "content-type": "application/json" };
@@ -899,7 +901,10 @@ describe("rooms, participants and messages", () => {
     const next = await ok(call(target + "/reissue", "POST", s.key));
     await denied(call(path + "/messages", "GET", p.key), 403, "forbidden");
     await ok(call(path + "/messages", "GET", next.key));
-    await denied(call(path + "/participants/" + r.owner_participant_id + "/reissue", "POST", s.key), 404, "not_found");
+    // 방장 자리는 재발급은 되지만(오피스가 그 자리로 들어온다) 막을 수는 없다.
+    const ownSeat = await ok(call(path + "/participants/" + r.owner_participant_id + "/reissue", "POST", s.key));
+    expect((await call(path + "/messages", "GET", ownSeat.key)).status).toBe(200);
+    await denied(call(path + "/participants/" + r.owner_participant_id + "/revoke", "POST", s.key), 404, "not_found");
     await denied(call("/api/me", "DELETE", s.key, { confirm: "no" }), 400, "invalid");
     await ok(call("/api/me", "DELETE", s.key, { confirm: "삭제" }));
     await denied(call("/api/me", "GET", s.key), 403, "forbidden");
@@ -1943,5 +1948,90 @@ describe("v2.2 scoped conversations", () => {
     }));
     expect(switched).toMatchObject({ delivery: "get", header_only: false });
     expect((await call(`${p}/messages?k=${switched.key}`)).status).toBe(200);
+  });
+});
+
+describe("owner seat office sign-in (v23)", () => {
+  // 3×2 PNG, the same fixture the image tests use.
+  const PNG_BASE64 =
+    "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAHElEQVR42mOUbGr6zwAFTAwMDAzP6+oYGRgYGAA+KgQEG4yYOQAAAABJRU5ErkJggg==";
+  const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  const ownerSeat = async (roomId: string, spaceKey: string) =>
+    (await ok(call(`/api/rooms/${roomId}/participants`, "GET", spaceKey))).participants.find((row) => row.is_owner)!;
+  const reissueOwner = (roomId: string, pid: string, spaceKey: string) =>
+    ok(call(`/api/rooms/${roomId}/participants/${pid}/reissue`, "POST", spaceKey, { delivery: "header" }));
+
+  it("signs the office in as the owner seat without adding a participant", async () => {
+    const s = await ok(signup());
+    const r = await room(s.key);
+    const assistant = await member(r.room_id, s.key, "피클");
+    const owner = await ownerSeat(r.room_id, s.key);
+    const seats = await db.prepare("SELECT count(*) AS n FROM participants WHERE room_id=?").bind(r.room_id).first("n");
+
+    const mine = await reissueOwner(r.room_id, owner.participant_id, s.key);
+    expect(mine).toMatchObject({ name: owner.name, kind: "human", delivery: "header", header_only: true });
+    expect(mine.key.startsWith("amk_")).toBe(true);
+    // 자리 수는 그대로: 새 참가자를 만들지 않는다.
+    expect(await db.prepare("SELECT count(*) AS n FROM participants WHERE room_id=?").bind(r.room_id).first("n")).toBe(seats);
+
+    // 읽을 때 '나'는 방장 자리(사람) 그대로다.
+    const page = await ok(call(`/r/${r.room_id}/messages`, "GET", mine.key));
+    expect(page.me).toMatchObject({ name: owner.name, kind: "human" });
+
+    // 쓴 글은 방장 참가자(사람)로 기록되고, @멘션은 질문으로 등록된다.
+    const sent = await ok(call(`/r/${r.room_id}/send`, "POST", mine.key, { text: "@피클 오피스에서 보냈어" }));
+    const stored = await db
+      .prepare("SELECT m.participant_id,m.human_origin,p.name,p.kind FROM messages m JOIN participants p ON p.id=m.participant_id WHERE m.id=?")
+      .bind(sent.id)
+      .first();
+    expect(stored).toEqual({ participant_id: owner.participant_id, human_origin: 1, name: owner.name, kind: "human" });
+    expect(
+      await db.prepare("SELECT count(*) AS n FROM question_targets WHERE question_id=? AND participant_id=?")
+        .bind(sent.id, assistant.participant_id).first("n"),
+    ).toBe(1);
+    const after = await ok(call(`/r/${r.room_id}/messages`, "GET", mine.key));
+    expect(after.messages.at(-1)).toMatchObject({ text: "@피클 오피스에서 보냈어", sender: owner.name, sender_kind: "human" });
+
+    // 방장 자리 열쇠도 사람 열쇠와 같은 규칙을 따른다: 주소(?k=)로는 못 쓰고, 다시 발급하면 앞 열쇠는 죽는다.
+    expect((await call(`/r/${r.room_id}/messages?k=${mine.key}`)).status).toBe(403);
+    const rotated = await reissueOwner(r.room_id, owner.participant_id, s.key);
+    await denied(call(`/r/${r.room_id}/messages`, "GET", mine.key), 403, "forbidden");
+    await ok(call(`/r/${r.room_id}/messages`, "GET", rotated.key));
+
+    // 방장 자리는 막을 수 없고(공간 열쇠가 그 자리로 움직인다), 다른 공간은 남의 방장 자리를 건드리지 못한다.
+    await denied(call(`/api/rooms/${r.room_id}/participants/${owner.participant_id}/revoke`, "POST", s.key), 404, "not_found");
+    const outsider = await ok(signup());
+    await denied(call(`/api/rooms/${r.room_id}/participants/${owner.participant_id}/reissue`, "POST", outsider.key), 404, "not_found");
+    await ok(call(`/api/rooms/${r.room_id}/messages`, "GET", s.key));
+  });
+
+  it("attaches and serves an image as the owner seat", async () => {
+    const s = await ok(signup());
+    const r = await room(s.key);
+    const owner = await ownerSeat(r.room_id, s.key);
+    const mine = await reissueOwner(r.room_id, owner.participant_id, s.key);
+    const uploads = { ...local, IMAGE_UPLOADS: "on" };
+    const posted = await worker.fetch(
+      new Request(`http://127.0.0.1/r/${r.room_id}/image`, {
+        method: "POST",
+        headers: {
+          "content-type": "image/png",
+          "x-mailbox-key": mine.key,
+          "x-mailbox-text": encodeURIComponent("오피스 사진"),
+        },
+        body: bytes(PNG_BASE64),
+      }),
+      uploads,
+    );
+    expect(posted.status).toBe(200);
+    const { id } = await posted.json<{ id: number }>();
+    const served = await worker.fetch(
+      new Request(`http://127.0.0.1/r/${r.room_id}/image/${id}`, { headers: { "x-mailbox-key": mine.key } }),
+      uploads,
+    );
+    expect(served.status).toBe(200);
+    expect(served.headers.get("content-type")).toBe("image/png");
+    const page = await ok(call(`/r/${r.room_id}/messages`, "GET", mine.key, undefined, uploads));
+    expect(page.messages.at(-1)).toMatchObject({ text: "오피스 사진", image: { mime: "image/png", width: 3, height: 2 } });
   });
 });

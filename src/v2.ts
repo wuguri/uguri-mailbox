@@ -584,11 +584,15 @@ async function members(
   const hash = await sha256hex(key);
   const pid = tail[0] ?? newId();
   if (tail.length) {
+    // A person's own seat in the room (is_owner=1) may be reissued: that is how the office signs in as the
+    // owner (v23) without adding another participant. It may never be revoked, because the space credential
+    // acts through that seat — revoking it would close the owner out of their own room.
     guards.push(
       requireSql(
         db,
         "not_found",
-        "EXISTS(SELECT 1 FROM participants WHERE id=? AND room_id=? AND is_owner=0)",
+        "EXISTS(SELECT 1 FROM participants WHERE id=? AND room_id=?" +
+          (tail[1] === "reissue" ? "" : " AND is_owner=0") + ")",
         pid,
         room,
       ),
