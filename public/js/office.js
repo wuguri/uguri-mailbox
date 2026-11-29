@@ -363,12 +363,12 @@
     var wrap = $("agents");
     wrap.replaceChildren();
     var wide = window.matchMedia("(min-width: 620px)").matches;
+    var inFocus = state.focus === "all" ? null : state.focus;
     var byRecent = AGENTS.slice().sort(function (a, b) {
       var ma = liveOf(a), mb = liveOf(b);
       return (mb ? mb.created_at : 0) - (ma ? ma.created_at : 0);
     });
-    var bubbleAllowed = {};
-    byRecent.slice(0, wide ? AGENTS.length : 3).forEach(function (a) { bubbleAllowed[a.id] = true; });
+    var topId = byRecent[0] ? byRecent[0].id : null;
 
     AGENTS.forEach(function (a, idx) {
       var live = liveOf(a);
@@ -381,8 +381,11 @@
 
       var bubble = el("div", "bubble" + (live ? " live" : ""));
       bubble.textContent = live ? shorten(live.text, 26) : shorten(a.presets[0], 22);
-      if (live && bubbleAllowed[a.id]) bubble.classList.add("show");
-      if (state.selected && state.selected.id === a.id) bubble.classList.add("show");
+      var showBubble = false;
+      if (state.selected && state.selected.id === a.id) showBubble = true;
+      else if (live && a.id === topId) showBubble = true;
+      else if (live && wide && inFocus && a.zone === inFocus) showBubble = true;
+      if (showBubble) bubble.classList.add("show");
 
       var av = el("div", "av", a.emoji);
       av.style.background = a.color;
@@ -498,7 +501,7 @@
       actions.appendChild(b);
     });
 
-    var replyBtn = el("button", "chip-btn primary", "↩️ 최근 글에 답글");
+    var replyBtn = el("button", "chip-btn primary", "↩ 최근 글에 답글");
     replyBtn.type = "button";
     replyBtn.addEventListener("click", function () {
       if (!live) { toast("아직 이 팀원의 글이 없어요"); return; }
@@ -546,6 +549,7 @@
 
   function renderFeed() {
     var feed = $("feed");
+    var stayAtBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 90;
     feed.replaceChildren();
     renderReply();
 
@@ -620,7 +624,7 @@
       body.appendChild(text);
 
       var act = el("div", "mact");
-      var rb = el("button", "", "↩️ 답글");
+      var rb = el("button", "", "↩ 답글");
       rb.type = "button";
       rb.addEventListener("click", function () {
         state.replyTo = m;
@@ -637,6 +641,7 @@
     var meta = $("chatMetaLeft");
     var unread = unreadCount();
     meta.textContent = "메시지 " + state.messages.length + " · 새 글 " + unread + " · 마지막 확인 " + (state.lastSync ? clockOf(state.lastSync) : "—");
+    if (stayAtBottom) feed.scrollTop = feed.scrollHeight;
   }
 
   function unreadCount() {

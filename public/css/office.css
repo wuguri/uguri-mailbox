@@ -356,7 +356,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 .chat-card {
   background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg);
   padding: 10px; box-shadow: var(--shadow); display: flex; flex-direction: column;
-  min-height: calc(100dvh - 250px);
+  height: calc(100dvh - var(--hdr, 168px) - 108px); min-height: 420px;
 }
 .zone-filter { display: flex; gap: 3px; padding: 3px; background: var(--card-soft); border: 1px solid var(--line); border-radius: 999px; overflow-x: auto; scrollbar-width: none; }
 .zone-filter::-webkit-scrollbar { display: none; }
@@ -371,7 +371,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   border-bottom: 1px dashed var(--line);
 }
 .chat-meta-r { color: var(--mint-ink); }
-.feed { flex: 1; display: flex; flex-direction: column; gap: 13px; padding: 12px 2px 6px; min-height: 260px; }
+.feed { flex: 1; display: flex; flex-direction: column; gap: 13px; padding: 12px 2px 6px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .feed-empty { text-align: center; color: var(--muted); font-size: 11.5px; font-weight: 700; padding: 26px 10px; line-height: 1.7; }
 .feed-empty b { color: var(--ink); }
 .msg { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 8px; }
@@ -382,7 +382,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 .mbadge { font-size: 8.5px; font-weight: 800; letter-spacing: 0.01em; padding: 1px 5px; border-radius: 999px; background: var(--mint); color: var(--mint-ink); border: 1px solid color-mix(in srgb, var(--mint-ink) 18%, transparent); }
 .mbadge.role { background: var(--brown-soft); color: var(--brown-deep); border-color: color-mix(in srgb, var(--brown) 20%, transparent); }
 .mtext {
-  margin-top: 3px; padding: 9px 11px;
+  margin-top: 3px; padding: 9px 11px; width: fit-content; max-width: 86%;
   background: var(--card-soft); border: 1px solid var(--line);
   border-radius: 4px 14px 14px 14px;
   font-size: 12.5px; line-height: 1.55; color: var(--ink);
@@ -403,14 +403,14 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 }
 .mact button:active { color: var(--brown); }
 .reply-preview {
-  display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 6px 9px;
+  flex: 0 0 auto; display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 6px 9px;
   background: var(--brown-soft); border: 1px solid color-mix(in srgb, var(--brown) 18%, transparent);
   border-radius: 11px; font-size: 10.5px; font-weight: 700; color: var(--brown-deep);
 }
 .rp-txt { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rp-x { border: 0; background: transparent; color: var(--brown-deep); font-size: 11px; font-weight: 800; }
 .composer {
-  position: sticky; bottom: calc(var(--nav-h) + 6px); z-index: 6;
+  position: relative; z-index: 6; flex: 0 0 auto;
   display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 6px;
   background: var(--card-soft); border: 1px solid var(--line); border-radius: 999px;
   box-shadow: 0 6px 18px rgba(110, 80, 45, 0.12);
@@ -610,12 +610,17 @@ body.no-motion *, body.no-motion *::before, body.no-motion *::after { animation:
   .agent .av { width: 32px; height: 32px; font-size: 15px; }
   .feed { min-height: 380px; }
 }
-@media (max-width: 380px) {
+@media (max-width: 430px) {
   .brand-name { font-size: 13.5px; }
   .pill-btn.server .lbl { display: none; }
+  .pill-btn.server { padding: 6px 8px; }
   .top-actions { gap: 4px; }
   .hero-txt { max-width: 66%; }
   .hero-title { font-size: 16.5px; }
+  .agent .av { width: 26px; height: 26px; font-size: 12px; }
+  .agent .bubble { max-width: 82px; }
+  .agent .nm { max-width: 58px; }
+  .tabbtn { font-size: 11.5px; }
 }
 
 /* ---------- dashboard summary cards (뮤즈 제안) ---------- */
