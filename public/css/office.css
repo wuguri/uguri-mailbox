@@ -689,3 +689,8 @@ body.no-motion *, body.no-motion *::before, body.no-motion *::after { animation:
   .dash-grid { gap: 10px; }
 }
 .ai-checked { font-size: 10.5px; font-weight: 800; color: var(--mint-ink); }
+.mreply {
+  margin-left: auto; border: 0; background: transparent;
+  color: var(--muted); font-size: 9.5px; font-weight: 800; padding: 2px 4px; border-radius: 8px;
+}
+.mreply:hover { color: var(--brown); background: var(--card-soft); }

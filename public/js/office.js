@@ -8,6 +8,7 @@
     bg: "uguri_office_bg_v1",
     motion: "uguri_office_motion_v1",
     seen: "uguri_office_last_seen_id_v1",
+    room: "uguri_office_room_name_v1",
     memos: "uguri_office_memos_v1",
     sync: "uguri_office_sync_v1"
   };
@@ -155,7 +156,12 @@
     }
     var navs = document.querySelectorAll(".bottomnav button");
     for (var k = 0; k < navs.length; k++) navs[k].classList.toggle("active", navs[k].getAttribute("data-nav") === tab);
-    if (tab === "chat") { renderFeed(); markSeen(); }
+    if (tab === "chat") {
+      renderFeed();
+      var feedNode = $("feed");
+      feedNode.scrollTop = feedNode.scrollHeight;
+      markSeen();
+    }
     if (tab === "cal") renderCalendar();
     if (tab === "memo") renderMemos();
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -245,6 +251,7 @@
     }).then(function (data) {
       if (!data || !Array.isArray(data.messages)) throw new Error("bad response");
       state.roomName = (data.room && data.room.name) || state.roomName;
+      if (state.roomName) writeLS(LS.room, state.roomName);
       state.meName = (data.me && data.me.name) || state.meName;
       mergeMessages(data.messages, first);
       if (typeof data.next === "number" && data.next > state.next) state.next = data.next;
@@ -610,6 +617,14 @@
         head.appendChild(el("span", "mbadge", a.mbti));
       }
       head.appendChild(el("span", "", clockOf(m.created_at)));
+      var rb = el("button", "mreply", "↩ 답글");
+      rb.type = "button";
+      rb.addEventListener("click", function () {
+        state.replyTo = m;
+        renderReply();
+        $("chatInput").focus();
+      });
+      head.appendChild(rb);
       body.appendChild(head);
 
       var text = el("div", "mtext");
@@ -623,16 +638,6 @@
       text.appendChild(document.createTextNode(m.text || "(내용 없음)"));
       body.appendChild(text);
 
-      var act = el("div", "mact");
-      var rb = el("button", "", "↩ 답글");
-      rb.type = "button";
-      rb.addEventListener("click", function () {
-        state.replyTo = m;
-        renderReply();
-        $("chatInput").focus();
-      });
-      act.appendChild(rb);
-      body.appendChild(act);
 
       row.append(av, body);
       feed.appendChild(row);
@@ -1269,6 +1274,7 @@
 
   function boot() {
     state.conn = readConn();
+    state.roomName = readLS(LS.room, "");
     state.seen = Number(readLS(LS.seen, "0")) || 0;
     state.bg = readLS(LS.bg, "warm");
     applyTheme(readLS(LS.theme, "light") === "dark" ? "dark" : "light");
