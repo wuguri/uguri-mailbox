@@ -86,6 +86,7 @@
     teamEdit: false,
     autoOwner: "all",
     autoPreviewId: null,
+    calOwner: "all",
     error: ""
   };
 
@@ -664,11 +665,13 @@
       state.error = "";
       cacheMessages();
       writePref(LS.sync, String(state.lastSync));
+      scanRoomAutoRequests();
       renderConn();
       renderAgents();
       renderFeed();
       renderBadges();
       renderDashboard();
+      renderCalendar();
       renderAiList();
       syncPill();
       renderHeroSub();
@@ -1829,12 +1832,21 @@
   /* ---------- 자동화 목록 (v26) ---------- */
   /* 기본 목록 — 예전엔 화면에 박혜 있던 다섯 줄. 이제 맡긴 대상(owner)·켜고 끄기·삭제가 붙어 이 기기에 저장돼요. */
   var AUTO_DEFAULTS = [
+    /* v27 — 부구리 평일 모닝콜은 이제 기본 등록 항목이라 새 버전을 열자마자 캘린더 07:20에 보여요. */
+    { id: "bugu_call", ico: "☎️", title: "평일 모닝콜", owner: "bugu", ownerName: "부구리", ownerEmoji: "🪶",
+      cycle: "평일 07:20", desc: "전화로 깨우고, 못 받으면 07:25 알림을 보내드려요.",
+      at: 440, days: [1, 2, 3, 4, 5], aliases: ["buguri-morning", "bugu_morning"] },
     { id: "dosu", ico: "🩺", title: "도수 스케줄 · 웹앱 동기화", owner: "uguri", ownerName: "우구리", ownerEmoji: "🦉",
-      cycle: "매일 08:10 · 13:00", desc: "시트 스케줄을 읽어 위젯과 웹앱을 갱신해요.", at: 490 },
+      cycle: "매일 08:10 · 13:00", desc: "시트 스케줄을 읽어 위젯과 웹앱을 갱신해요.", at: 490,
+      slots: [{ t: 490, name: "모닝 브리핑 · 도수 동기화" }, { t: 780, name: "도수 스케줄 동기화" }] },
     { id: "naver", ico: "🪙", title: "네이버 포인트 수집", owner: "uguri", ownerName: "우구리", ownerEmoji: "🦉",
       cycle: "매일 10:00", desc: "출석 체크와 미션을 확인해 포인트를 모아요.", at: 600 },
     { id: "sample", ico: "🎁", title: "0원 체험단 자동 응모", owner: "uguri", ownerName: "우구리", ownerEmoji: "🦉",
-      cycle: "월·수·금 10:30 · 16:30", desc: "신청 가능한 상품을 확인해 응모해요.", at: 630, days: [1, 3, 5] },
+      cycle: "월·수·금 10:30 · 16:30", desc: "신청 가능한 상품을 확인해 응모해요.", at: 630, days: [1, 3, 5],
+      slots: [{ t: 630, name: "0원 체험단 응모" }, { t: 990, name: "0원 체험단 응모 · 오후 회차" }] },
+    /* v27 — 인스팅트가 맡은 캠핑장 취소표 감시(시각 없이 상시). */
+    { id: "instinct-camp-watch", ico: "⛺", title: "캠핑장 취소표 감시", owner: "instinct", ownerName: "인스팅트", ownerEmoji: "⚡",
+      cycle: "수시 감시", desc: "12/5~6 등 광주 캠핑장 취소표가 나오면 우편함으로 바로 알려드려요.", at: -1 },
     { id: "night", ico: "🌙", title: "익일 스케줄 · 타임트리", owner: "uguri", ownerName: "우구리", ownerEmoji: "🦉",
       cycle: "매일 23:00", desc: "다음 날 환자 동선과 준비물을 정리해요.", at: 1380 },
     { id: "bridge", ico: "📬", title: "우편함 5분 브릿지", owner: "uguri", ownerName: "우구리", ownerEmoji: "🦉",
@@ -1842,17 +1854,58 @@
   ];
   /* 다른 AI가 제안해 온 일 — 목록에 바로 넣지 않고 '대기 중인 일'에서 설명을 먼저 보여줘요. */
   var AUTO_PENDING = [
-    { id: "bugu_call", ico: "☎️", title: "평일 모닝콜", owner: "bugu", ownerName: "부구리", ownerEmoji: "🪶",
-      cycle: "월~금 07:20", desc: "평일 07:20 전화로 깨우고, 못 받으면 07:25 알림을 보내드려요.",
-      at: 440, days: [1, 2, 3, 4, 5] },
     { id: "bugu_room", ico: "👀", title: "방 확인", owner: "bugu", ownerName: "부구리", ownerEmoji: "🪶",
       cycle: "5분마다", desc: "셋톡과 우편함 두 방을 5분마다 확인해 부구리를 부른 글에만 답해요.", at: -1 },
     { id: "bugu_follow", ico: "🗓️", title: "일정·알림 후속", owner: "bugu", ownerName: "부구리", ownerEmoji: "🪶",
       cycle: "요청 시", desc: "일정·반복 알림과 예약 후속 확인을 챙겨드려요.", at: -1 }
   ];
-  var AUTO_ICONS = ["🤖", "☎️", "👀", "🗓️", "⏰", "🩺", "🪙", "🎁", "🌙", "📬", "📌", "🧺"];
-  var AUTO_CYCLE_PRESETS = ["매일", "평일", "주 1회", "5분마다", "요청 시"];
+  /* 예전 이름으로 저장된 항목을 새 id로 맞춰 주는 표 (v26 → v27 마이그레이션) */
+  var AUTO_ALIAS = { "buguri-morning": "bugu_call", "bugu_morning": "bugu_call" };
+  var AUTO_ICONS = ["🤖", "☎️", "👀", "🗓️", "⏰", "🩺", "🪙", "🎁", "🌙", "📬", "📌", "🧺", "⛺", "📨"];
+  var AUTO_CYCLE_PRESETS = ["매일 09:00", "평일 07:20", "주말 10:00", "월·수·금 10:30", "5분마다", "수시 감시"];
   var autoDraft = { ico: "🤖", owner: "uguri" };
+
+  /* ---------- 주기 문자열 → 시각·요일 해석 (v27) ---------- */
+  var DAY_CHARS = { "일": 0, "월": 1, "화": 2, "수": 3, "목": 4, "금": 5, "토": 6 };
+  function parseCycleTimes(cycle) {
+    var out = [];
+    var s = String(cycle || "");
+    var re = /([01]?\d|2[0-3])\s*:\s*([0-5]\d)/g;
+    var m;
+    while ((m = re.exec(s))) {
+      var t = Number(m[1]) * 60 + Number(m[2]);
+      if (out.indexOf(t) === -1) out.push(t);
+    }
+    return out.sort(function (a, b) { return a - b; });
+  }
+  function parseCycleDays(cycle) {
+    var s = String(cycle || "");
+    if (/수시|상시|계속|종일|24시간|언제든|요청\s*시|필요할\s*때/.test(s)) return null;
+    var cut = s.search(/\d/);
+    var head = cut > -1 ? s.slice(0, cut) : s;
+    if (/매일|날마다|every\s*day/i.test(head)) return null;
+    if (/평일|주중|월\s*[~\-–]\s*금/.test(head)) return [1, 2, 3, 4, 5];
+    if (/주말|토\s*[~\-–·,\/]?\s*일/.test(head)) return [0, 6];
+    var days = [];
+    for (var i = 0; i < head.length; i++) {
+      var d = DAY_CHARS[head.charAt(i)];
+      if (typeof d === "number" && days.indexOf(d) === -1) days.push(d);
+    }
+    return days.length ? days.sort(function (a, b) { return a - b; }) : null;
+  }
+  function cycleSlotsOf(t) {
+    if (t && Array.isArray(t.slots) && t.slots.length) {
+      return t.slots.filter(function (s) { return s && typeof s.t === "number"; })
+        .map(function (s) { return { t: s.t, name: s.name || t.title }; });
+    }
+    return parseCycleTimes(t && t.cycle).map(function (t2) { return { t: t2, name: (t && t.title) || "" }; });
+  }
+  function dayTagText(days) {
+    if (!days || !days.length) return "매일";
+    if (days.length === 5 && [1, 2, 3, 4, 5].every(function (d) { return days.indexOf(d) !== -1; })) return "평일";
+    if (days.length === 2 && days.indexOf(0) !== -1 && days.indexOf(6) !== -1) return "주말";
+    return days.map(function (d) { return DAY[d]; }).join("·");
+  }
 
   function autoStrArr(v) {
     return Array.isArray(v) ? v.filter(function (x) { return typeof x === "string" && x; }) : [];
@@ -1869,6 +1922,7 @@
       days = raw.days.filter(function (d) { return typeof d === "number" && d >= 0 && d <= 6 && d % 1 === 0; });
       if (!days.length) days = null;
     }
+    var fromMsg = Number(raw.fromMsg);
     return {
       id: id,
       ico: firstGrapheme(raw.ico) || "🤖",
@@ -1880,11 +1934,12 @@
       desc: cleanText(raw.desc, 120),
       at: isFinite(at) && at >= 0 && at < 1440 ? at : -1,
       days: days,
+      fromMsg: isFinite(fromMsg) && fromMsg > 0 ? fromMsg : 0,
       custom: true
     };
   }
   function autoStore() {
-    var base = { items: [], off: [], removed: [], registered: [] };
+    var base = { ver: 0, items: [], off: [], removed: [], registered: [], proposals: [], roomMark: 0 };
     var raw = readLS(LS.autos, "");
     if (!raw) return base;
     try {
@@ -1897,17 +1952,50 @@
           if (n) items.push(n);
         });
       }
-      return { items: items, off: autoStrArr(o.off), removed: autoStrArr(o.removed), registered: autoStrArr(o.registered) };
+      var proposals = [];
+      if (Array.isArray(o.proposals)) {
+        o.proposals.forEach(function (it, i) {
+          var n = normAutoItem(it, i);
+          if (n) proposals.push(n);
+        });
+      }
+      var mark = Number(o.roomMark);
+      return {
+        ver: Number(o.v) || 1,
+        items: items, off: autoStrArr(o.off), removed: autoStrArr(o.removed), registered: autoStrArr(o.registered),
+        proposals: proposals, roomMark: isFinite(mark) && mark > 0 ? mark : 0
+      };
     } catch (e) { return base; }
   }
   function saveAutoStore(st) {
     writeLS(LS.autos, JSON.stringify({
-      v: 1,
+      v: 2,
       items: st.items || [],
       off: st.off || [],
       removed: st.removed || [],
-      registered: st.registered || []
+      registered: st.registered || [],
+      proposals: st.proposals || [],
+      roomMark: st.roomMark || 0
     }));
+  }
+  /* v26까지 저장된 값을 그대로 두고 새 기본 항목만 더해요(중복·설정 유실 없이). */
+  function migrateAutos() {
+    var raw = readLS(LS.autos, "");
+    if (!raw) return;
+    var st = autoStore();
+    if (st.ver >= 2) return;
+    function canon(list) {
+      var out = [];
+      list.forEach(function (x) {
+        var id = AUTO_ALIAS[x] || x;
+        if (out.indexOf(id) === -1) out.push(id);
+      });
+      return out;
+    }
+    st.off = canon(st.off);
+    st.removed = canon(st.removed);
+    st.registered = canon(st.registered);
+    saveAutoStore(st);
   }
   /* 맡긴 대상 — 오피스 팀원 목록(AGENTS)과 이름으로 맞춰 보고, 없으면 저장해 둔 이름·아이콘을 써요. */
   function ownerInfo(id, hintName, hintEmoji) {
@@ -1929,11 +2017,13 @@
   }
   function autoShape(t, st) {
     var o = ownerInfo(t.owner, t.ownerName, t.ownerEmoji);
+    var slots = cycleSlotsOf(t);
+    var days = t.days && t.days.length ? t.days : parseCycleDays(t.cycle);
     return {
       id: t.id, ico: t.ico || "🤖", title: t.title,
       ownerId: o.id, ownerName: o.name, ownerEmoji: o.emoji, ownerColor: o.color,
       cycle: t.cycle || "요청 시", desc: t.desc || "",
-      at: typeof t.at === "number" ? t.at : -1, days: t.days || null,
+      at: slots.length ? slots[0].t : -1, days: days, times: slots,
       conn: !!t.conn, custom: !!t.custom,
       on: st.off.indexOf(t.id) === -1
     };
@@ -1955,7 +2045,7 @@
   }
   function autoPending() {
     var st = autoStore();
-    return AUTO_PENDING.filter(function (t) {
+    var out = AUTO_PENDING.filter(function (t) {
       return st.removed.indexOf(t.id) === -1;
     }).map(function (t) {
       var o = ownerInfo(t.owner, t.ownerName, t.ownerEmoji);
@@ -1965,19 +2055,30 @@
         registered: st.registered.indexOf(t.id) !== -1
       };
     });
+    st.proposals.forEach(function (t) {
+      var o = ownerInfo(t.owner, t.ownerName, t.ownerEmoji);
+      out.push({
+        id: t.id, ico: t.ico, title: t.title, cycle: t.cycle, desc: t.desc, at: t.at,
+        ownerId: o.id, ownerName: o.name, ownerEmoji: o.emoji,
+        registered: false, proposal: true
+      });
+    });
+    return out;
   }
   function autoRawOf(id) {
     var found = null;
     AUTO_DEFAULTS.concat(AUTO_PENDING).forEach(function (t) { if (t.id === id) found = t; });
     if (!found) autoStore().items.forEach(function (t) { if (t.id === id) found = t; });
+    if (!found) autoStore().proposals.forEach(function (t) { if (t.id === id) found = t; });
     return found;
   }
   function autoStatus(a, minutes, today) {
     if (!a.on) return { text: "꺼짐", cls: " wait" };
     if (a.conn) return state.conn ? { text: "가동 중", cls: "" } : { text: "대기", cls: " wait" };
-    if (a.at < 0) return { text: "가동 중", cls: "" };
+    if (!a.times || !a.times.length) return { text: "가동 중", cls: "" };
     if (a.days && a.days.indexOf(today) === -1) return { text: "오늘 아님", cls: " wait" };
-    return minutes < a.at ? { text: "예약", cls: "" } : { text: "완료", cls: "" };
+    var remain = a.times.some(function (s) { return minutes < s.t; });
+    return remain ? { text: "예약", cls: "" } : { text: "완료", cls: "" };
   }
   function ownerBadge(name, emoji) {
     var b = el("span", "owner-badge");
@@ -2096,6 +2197,13 @@
       reg.disabled = p.registered;
       reg.addEventListener("click", function () { registerAuto(p.id); });
       acts.append(pv, reg);
+      if (p.proposal) {
+        card.appendChild(el("div", "pending-src", "회의실 제안에서 감지"));
+        var drop = el("button", "pending-btn", "빼기");
+        drop.type = "button";
+        drop.addEventListener("click", function () { dropProposal(p.id); });
+        acts.appendChild(drop);
+      }
       card.appendChild(acts);
       list.appendChild(card);
     });
@@ -2119,6 +2227,7 @@
     else st.off.splice(i, 1);
     saveAutoStore(st);
     renderDashboard();
+    renderCalendar();
     toast("‘" + title + "’ " + (nowOn ? "껐어요" : "켰어요"));
   }
 
@@ -2136,6 +2245,7 @@
     if (!custom && st.removed.indexOf(a.id) === -1) st.removed.push(a.id);
     saveAutoStore(st);
     renderDashboard();
+    renderCalendar();
     toast("‘" + a.title + "’ 목록에서 뺐어요", {
       action: "되돌리기",
       ms: 6000,
@@ -2143,6 +2253,7 @@
         if (prev) writeLS(LS.autos, prev);
         else { try { localStorage.removeItem(LS.autos); } catch (e) { /* ignore */ } }
         renderDashboard();
+        renderCalendar();
         toast("‘" + a.title + "’ 되살렸어요");
       }
     });
@@ -2152,7 +2263,17 @@
     var raw = autoRawOf(id);
     if (!raw) return;
     var st = autoStore();
-    if (st.registered.indexOf(id) === -1) st.registered.push(id);
+    var prop = null;
+    st.proposals = st.proposals.filter(function (t) {
+      if (t.id !== id) return true;
+      prop = t;
+      return false;
+    });
+    if (prop) {
+      st.items.push(prop);
+    } else if (st.registered.indexOf(id) === -1) {
+      st.registered.push(id);
+    }
     st.removed = st.removed.filter(function (x) { return x !== id; });
     st.off = st.off.filter(function (x) { return x !== id; });
     saveAutoStore(st);
@@ -2160,7 +2281,22 @@
     state.autoPreviewId = null;
     state.autoOwner = "all";
     renderDashboard();
+    renderCalendar();
     toast("‘" + raw.title + "’ 자동화 목록에 등록했어요");
+  }
+
+  function dropProposal(id) {
+    var st = autoStore();
+    var gone = null;
+    st.proposals = st.proposals.filter(function (t) {
+      if (t.id !== id) return true;
+      gone = t;
+      return false;
+    });
+    if (!gone) return;
+    saveAutoStore(st);
+    renderDashboard();
+    toast("‘" + gone.title + "’ 제안을 비웠어요");
   }
 
   /* ---------- 자동화 미리보기 시트 ---------- */
@@ -2235,14 +2371,25 @@
       });
     }
   }
+  function autoCycleSummary(cycle) {
+    var times = parseCycleTimes(cycle);
+    if (!times.length) return "시각 없음 · 캘린더 상시 가동에 표시";
+    var days = parseCycleDays(cycle);
+    var label = dayTagText(days);
+    var t = times.map(function (m) { return pad2(Math.floor(m / 60)) + ":" + pad2(m % 60); }).join(" · ");
+    return "캘린더: " + t + " · " + label;
+  }
   function updateAutoPreview() {
     if (!$("autoAddAv")) return;
     var o = ownerInfo(autoDraft.owner);
     var av = $("autoAddAv");
     av.textContent = autoDraft.ico;
     av.style.background = o.color || "#8a7f6a";
+    var cycleNow = cleanText($("autoAddCycle").value, 24);
     $("autoAddPreviewName").textContent = cleanText($("autoAddTitleInput").value, 30) || "새 자동화";
-    $("autoAddPreviewMeta").textContent = o.emoji + " " + o.name + " · " + (cleanText($("autoAddCycle").value, 24) || "요청 시");
+    $("autoAddPreviewMeta").textContent = o.emoji + " " + o.name + " · " + (cycleNow || "요청 시");
+    var hint = $("autoAddCycleHint");
+    if (hint) hint.textContent = cycleNow ? "→ " + autoCycleSummary(cycleNow) : "시각을 넣으면 캘린더에 자동으로 올라가요 · 예: 매일 09:00 · 평일 07:20 · 월·수·금 10:30";
   }
   function openAutoAdd() {
     autoDraft = { ico: "🤖", owner: state.autoOwner !== "all" ? state.autoOwner : (AGENTS[0] ? AGENTS[0].id : "uguri") };
@@ -2277,23 +2424,82 @@
     }
     var o = ownerInfo(autoDraft.owner);
     var st = autoStore();
+    var times = parseCycleTimes(cycle);
     st.items.push({
       id: "myauto_" + Date.now().toString(36),
       ico: autoDraft.ico, title: title,
       owner: o.id, ownerName: o.name, ownerEmoji: o.emoji,
-      cycle: cycle, desc: desc, at: -1, days: null
+      cycle: cycle, desc: desc,
+      at: times.length ? times[0] : -1,
+      days: parseCycleDays(cycle)
     });
     saveAutoStore(st);
     closeSheet("autoAddBackdrop");
     state.autoOwner = "all";
     renderDashboard();
-    toast("‘" + title + "’ 자동화 목록에 등록했어요");
+    renderCalendar();
+    toast(times.length ? "‘" + title + "’ 캘린더에 올렸어요" : "‘" + title + "’ 자동화 목록에 등록했어요");
   }
 
   function autosToday() {
     return autoAll().filter(function (a) { return a.on; }).map(function (a) {
       return { ico: a.ico, title: a.title, sub: a.cycle, at: a.conn ? -1 : a.at, days: a.days, conn: a.conn };
     });
+  }
+
+  /* ---------- 회의실 [오피스 자동화 항목 등록 요청] 감지 (v27) ---------- */
+  var AUTO_REQUEST_TAG = "[오피스 자동화 항목 등록 요청]";
+  function parseAutoRequest(text, mid) {
+    var s = String(text || "");
+    var at = s.indexOf(AUTO_REQUEST_TAG);
+    if (at === -1) return null;
+    var body = s.slice(at + AUTO_REQUEST_TAG.length);
+    function pick(re) {
+      var m = body.match(re);
+      return m ? cleanText(m[1], 120) : "";
+    }
+    var title = pick(/(?:항목명|항목|이름|제목)\s*[:：]\s*(.+)/);
+    if (!title) return null;
+    var ownerName = pick(/(?:맡긴\s*대상|담당(?:\s*AI)?|맡은\s*AI|AI)\s*[:：]\s*(.+)/);
+    var cycle = pick(/(?:반복\s*주기|주기|시각|시간)\s*[:：]\s*(.+)/) || "요청 시";
+    var desc = pick(/(?:하는\s*일|내용|설명|업무)\s*[:：]\s*(.+)/);
+    var o = ownerInfo("", ownerName, "🤖");
+    var times = parseCycleTimes(cycle);
+    return {
+      id: "req_" + mid, ico: "📨", title: cleanText(title, 30),
+      owner: o.id, ownerName: o.name, ownerEmoji: o.emoji,
+      cycle: cleanText(cycle, 24), desc: cleanText(desc, 120),
+      at: times.length ? times[0] : -1, days: parseCycleDays(cycle),
+      fromMsg: mid
+    };
+  }
+  /* 처음엔 지금까지의 글 번호를 기준점으로만 잡고, 그 뒤에 올라온 제안만 담아요(옛 글에 반응하지 않음). */
+  function scanRoomAutoRequests() {
+    if (!state.messages.length) return false;
+    var st = autoStore();
+    var maxId = state.messages[state.messages.length - 1].id;
+    if (!st.roomMark) {
+      st.roomMark = maxId;
+      saveAutoStore(st);
+      return false;
+    }
+    var added = 0;
+    state.messages.forEach(function (m) {
+      if (m.id <= st.roomMark || isMine(m)) return;
+      var found = parseAutoRequest(m.text, m.id);
+      if (!found) return;
+      if (st.proposals.some(function (x) { return x.fromMsg === m.id; })) return;
+      st.proposals.push(found);
+      added++;
+    });
+    if (st.roomMark < maxId) st.roomMark = maxId;
+    if (added) {
+      saveAutoStore(st);
+      toast("회의실 자동화 제안 " + added + "건을 대기 목록에 담았어요");
+      return true;
+    }
+    saveAutoStore(st);
+    return false;
   }
 
   function renderDashboard() {
@@ -2446,42 +2652,127 @@
     return d.getHours() * 60 + d.getMinutes();
   }
 
+  /* 자동화 목록 → 오늘 캘린더(시각 일정 + 상시 가동). 캘린더는 이제 하드코딩이 아니라 자동화에서 생성돼요. */
+  function calEntries(todayDay) {
+    var timed = [];
+    var allDay = [];
+    var owners = [];
+    var byId = {};
+    function noteOwner(a) {
+      var o = byId[a.ownerId];
+      if (!o) { o = byId[a.ownerId] = { id: a.ownerId, name: a.ownerName, emoji: a.ownerEmoji, n: 0 }; owners.push(o); }
+      return o;
+    }
+    autoAll().forEach(function (a) {
+      if (!a.on) return;
+      var todayOk = !a.days || a.days.indexOf(todayDay) !== -1;
+      if (!todayOk) return;
+      if (!a.times || !a.times.length) {
+        noteOwner(a).n++;
+        allDay.push(a);
+        return;
+      }
+      noteOwner(a).n += a.times.length;
+      a.times.forEach(function (s) {
+        timed.push({
+          id: a.id, t: s.t, name: s.name || a.title, sub: a.desc || a.cycle, cycle: a.cycle,
+          ico: a.ico, days: a.days,
+          ownerId: a.ownerId, ownerName: a.ownerName, ownerEmoji: a.ownerEmoji
+        });
+      });
+    });
+    timed.sort(function (x, y) { return x.t - y.t; });
+    return { timed: timed, allDay: allDay, owners: owners };
+  }
+
+  function renderCalOwnerChips(owners) {
+    var box = $("calOwnerChips");
+    if (!box) return;
+    box.replaceChildren();
+    var total = 0;
+    owners.forEach(function (o) { total += o.n; });
+    function chip(label, id) {
+      var on = state.calOwner === id;
+      var b = el("button", "cal-owner-chip" + (on ? " active" : ""), label);
+      b.type = "button";
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+      b.addEventListener("click", function () { state.calOwner = id; renderCalendar(); });
+      box.appendChild(b);
+    }
+    chip("전체 " + total, "all");
+    owners.forEach(function (o) {
+      chip(firstGrapheme(o.emoji) + " " + o.name + " " + o.n, o.id);
+    });
+  }
+
+  function renderAlwaysCard(list) {
+    var box = $("calAlwaysList");
+    var n = $("calAlwaysN");
+    if (!box) return;
+    box.replaceChildren();
+    if (n) n.textContent = list.length ? "(" + list.length + ")" : "";
+    if (!list.length) {
+      box.appendChild(el("div", "always-empty", "지금은 상시 가동 중인 항목이 없어요."));
+      return;
+    }
+    list.forEach(function (a) {
+      var row = el("div", "always-row");
+      row.appendChild(el("span", "always-ico", a.ico || "🔄"));
+      var main = el("div", "always-main");
+      var top = el("div", "always-title");
+      top.appendChild(document.createTextNode(a.title));
+      top.appendChild(el("span", "towner", firstGrapheme(a.ownerEmoji) + " " + a.ownerName));
+      main.appendChild(top);
+      main.appendChild(el("div", "always-sub", a.desc || a.cycle));
+      row.appendChild(main);
+      row.appendChild(el("span", "always-cycle", a.cycle));
+      box.appendChild(row);
+    });
+  }
+
   function renderCalendar() {
     var d = new Date();
-    $("calDate").textContent = (d.getMonth() + 1) + "월 " + d.getDate() + "일 (" + DAY[d.getDay()] + ")";
-    $("calSub").textContent = "오늘의 정기 스케줄";
+    var todayDay = d.getDay();
+    $("calDate").textContent = (d.getMonth() + 1) + "월 " + d.getDate() + "일 (" + DAY[todayDay] + ")";
     $("calNow").textContent = pad2(d.getHours()) + ":" + pad2(d.getMinutes());
 
-    var items = [
-      { t: 490, name: "모닝 브리핑 · 도수 동기화", sub: "5대 브리핑 + 시트 스케줄 위젯 갱신", tag: "매일" },
-      { t: 600, name: "네이버 포인트 수집", sub: "출석 체크 · 미션 · 쿠폰 확인", tag: "매일", mint: true },
-      { t: 630, name: "0원 체험단 응모", sub: "신청 가능 상품 확인 후 응모", tag: "월·수·금", days: [1, 3, 5] },
-      { t: 780, name: "도수 스케줄 동기화", sub: "오후 세션 반영 · 웹앱 갱신", tag: "매일" },
-      { t: 990, name: "0원 체험단 응모", sub: "오후 회차 · 마감 임박 상품", tag: "월·수·금", days: [1, 3, 5] },
-      { t: 1380, name: "익일 스케줄 · 타임트리", sub: "내일 환자 동선과 준비물 정리", tag: "매일", mint: true }
-    ];
+    var data = calEntries(todayDay);
+    var known = state.calOwner === "all";
+    data.owners.forEach(function (o) { if (o.id === state.calOwner) known = true; });
+    if (!known) state.calOwner = "all";
+    renderCalOwnerChips(data.owners);
+
+    var mine = function (x) { return state.calOwner === "all" || x.ownerId === state.calOwner; };
+    var list = data.timed.filter(mine);
+    var rest = data.allDay.filter(mine);
+    $("calSub").textContent = DAY[todayDay] + "요일 · 오늘 " + list.length + "개" + (rest.length ? " · 상시 " + rest.length + "개" : "");
+
     var now = nowMinutes();
     var nextSet = false;
     var wrap = $("timeline");
     wrap.replaceChildren();
-
-    items.forEach(function (it) {
+    if (!list.length) {
+      var empty = el("div", "timeline-empty");
+      empty.appendChild(el("div", "te-title", state.calOwner === "all" ? "오늘 시각이 정해진 일정이 없어요." : "이 AI의 오늘 일정은 없어요."));
+      empty.appendChild(el("div", "te-sub", "대시보드에서 ＋ 자동화 추가로 시각을 넣으면 여기에 바로 올라와요."));
+      wrap.appendChild(empty);
+    }
+    list.forEach(function (it) {
       var item = el("div", "titem");
-      var active = !it.days || it.days.indexOf(d.getDay()) !== -1;
-      if (!active) item.classList.add("done");
-      else if (now >= it.t + 25) item.classList.add("done");
+      if (now >= it.t + 25) item.classList.add("done");
       else if (now >= it.t - 5 && now <= it.t + 25) item.classList.add("now");
       else if (!nextSet) { item.classList.add("next"); nextSet = true; }
 
       var time = el("div", "ttime", pad2(Math.floor(it.t / 60)) + ":" + pad2(it.t % 60));
       var name = el("div", "tname");
       name.appendChild(document.createTextNode(it.name));
-      name.appendChild(el("span", "ttag" + (it.mint ? " mint" : ""), it.tag));
-      var sub = el("div", "tsub", it.sub);
-      if (!active) sub.textContent = it.sub + " · 오늘은 쉬어요";
-      item.append(time, name, sub);
+      name.appendChild(el("span", "towner", firstGrapheme(it.ownerEmoji) + " " + it.ownerName));
+      name.appendChild(el("span", "ttag", dayTagText(it.days)));
+      item.append(time, name, el("div", "tsub", it.sub));
       wrap.appendChild(item);
     });
+
+    renderAlwaysCard(rest);
   }
 
   /* ---------- AI list ---------- */
@@ -2993,6 +3284,7 @@
 
   function boot() {
     AGENTS = buildAgentList();
+    migrateAutos();
     state.conn = readConn();
     state.roomName = readPref(LS.room, "");
     var cached = readCache();
@@ -3004,6 +3296,7 @@
       state.lastSync = cached.at || 0;
     }
     state.seen = Number(readPref(LS.seen, "0")) || 0;
+    scanRoomAutoRequests();
     state.bg = readLS(LS.bg, "warm");
     applyTheme(readLS(LS.theme, "light") === "dark" ? "dark" : "light");
     applyBg(state.bg);

@@ -8,9 +8,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="AI 오피스" />
   <title>AI 오피스 v1.0 · 희중님 전용</title>
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-office.png?v=26" />
-  <link rel="icon" type="image/png" href="/apple-touch-icon-office.png?v=26" />
-  <link rel="stylesheet" href="/css/office.css?v=26" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-office.png?v=27" />
+  <link rel="icon" type="image/png" href="/apple-touch-icon-office.png?v=27" />
+  <link rel="stylesheet" href="/css/office.css?v=27" />
 </head>
 <body>
   <div class="app">
@@ -205,10 +205,11 @@
           </div>
           <div class="cal-now"><span>지금</span><b id="calNow">—</b></div>
         </div>
+        <div class="cal-owners" id="calOwnerChips" role="group" aria-label="담당 AI 필터"></div>
         <div class="timeline" id="timeline"></div>
-        <div class="note-card">
-          <b>⏱️ 상시 가동</b>
-          <p>5분마다 우편함·셋톡 새 글 확인 · 도수 스케줄 시트 동기화 · 웹앱 위젯 갱신</p>
+        <div class="note-card always-card">
+          <b>⏱️ 상시 가동 <span class="always-n" id="calAlwaysN"></span></b>
+          <div class="always-list" id="calAlwaysList"></div>
         </div>
       </section>
 
@@ -468,10 +469,11 @@
           <div class="pick-seg" id="autoAddOwner" role="group" aria-label="맡긴 대상"></div>
         </div>
         <label class="fld">
-          <span>반복 주기</span>
-          <input id="autoAddCycle" type="text" maxlength="24" placeholder="예: 매일 20:00" autocomplete="off" />
+          <span>반복 주기 · 시각</span>
+          <input id="autoAddCycle" type="text" maxlength="24" placeholder="예: 매일 09:00 · 평일 07:20" autocomplete="off" />
         </label>
         <div class="pick-row" id="autoAddCyclePresets" role="group" aria-label="주기 빠른 선택"></div>
+        <p class="fld-hint" id="autoAddCycleHint">시각을 넣으면 캘린더에 자동으로 올라가요 · 예: 매일 09:00 · 평일 07:20 · 월·수·금 10:30</p>
         <label class="fld">
           <span>하는 일 <b>*</b></span>
           <textarea id="autoAddDesc" rows="3" maxlength="120" placeholder="무엇을 어떻게 챙겨드릴지 한두 줄로"></textarea>
@@ -514,6 +516,6 @@
 
   <div class="toast" id="toast" hidden></div>
 
-  <script src="/js/office.js?v=26" defer></script>
+  <script src="/js/office.js?v=27" defer></script>
 </body>
 </html>
