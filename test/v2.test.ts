@@ -294,6 +294,27 @@ describe("bulk key reissue", () => {
     expect(await bulkReissue(call("/api/me/participants/reissue-all", "POST", owner.key)))
       .toMatchObject({ reissued_count: 0, participants: [] });
   });
+
+  it("rotates past one write batch and still reports a distinct key for every seat", async () => {
+    const owner = await ok(signup());
+    await ok(call("/api/me", "PATCH", owner.key, { participant_limit: 50 }));
+    const rooms = [await room(owner.key), await room(owner.key)];
+    const old = [];
+    for (let i = 0; i < 41; i++) {
+      old.push(await member(rooms[i % 2].room_id, owner.key, "비서" + i, "assistant", i % 2 ? "header" : "get"));
+    }
+    const result = await bulkReissue(call("/api/me/participants/reissue-all", "POST", owner.key));
+    expect(result.reissued_count).toBe(41);
+    expect(result.participants).toHaveLength(41);
+    expect(new Set(result.participants.map((seat) => seat.key)).size).toBe(41);
+    expect(result.participants.every((seat) => seat.header_only && seat.delivery === "header")).toBe(true);
+    // A seat from each batch holds its fresh header-only key, and a key from before the call is refused.
+    for (const seat of [result.participants[0], result.participants[40]]) {
+      expect((await call(`/r/${seat.room_id}/messages`, "GET", seat.key)).status).toBe(200);
+      expect((await call(`/r/${seat.room_id}/messages?k=${seat.key}`)).status).toBe(403);
+    }
+    await denied(call(`/r/${rooms[0].room_id}/messages`, "GET", old[40].key), 403, "forbidden");
+  });
 });
 
 describe("space admission and credentials", () => {
