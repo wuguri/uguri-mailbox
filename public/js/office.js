@@ -12,7 +12,8 @@
     cache: "uguri_office_cache_v1",
     memos: "uguri_office_memos_v1",
     sync: "uguri_office_sync_v1",
-    agents: "uguri_office_agents_v1"
+    agents: "uguri_office_agents_v1",
+    autos: "uguri_office_automations_v1"
   };
   var DEFAULT_ROOM = "VGzbGzrAE9sv";
   var SYNC_MS = 5 * 60 * 1000;
@@ -83,6 +84,8 @@
     callSel: {},
     relayFor: null,
     teamEdit: false,
+    autoOwner: "all",
+    autoPreviewId: null,
     error: ""
   };
 
@@ -1823,14 +1826,474 @@
   }
 
   /* ---------- dashboard ---------- */
+  /* ---------- 자동화 목록 (v26) ---------- */
+  /* 기본 목록 — 예전엔 화면에 박혜 있던 다섯 줄. 이제 맡긴 대상(owner)·켜고 끄기·삭제가 붙어 이 기기에 저장돼요. */
+  var AUTO_DEFAULTS = [
+    { id: "dosu", ico: "🩺", title: "도수 스케줄 · 웹앱 동기화", owner: "uguri", ownerName: "우구리", ownerEmoji: "🦉",
+      cycle: "매일 08:10 · 13:00", desc: "시트 스케줄을 읽어 위젯과 웹앱을 갱신해요.", at: 490 },
+    { id: "naver", ico: "🪙", title: "네이버 포인트 수집", owner: "uguri", ownerName: "우구리", ownerEmoji: "🦉",
+      cycle: "매일 10:00", desc: "출석 체크와 미션을 확인해 포인트를 모아요.", at: 600 },
+    { id: "sample", ico: "🎁", title: "0원 체험단 자동 응모", owner: "uguri", ownerName: "우구리", ownerEmoji: "🦉",
+      cycle: "월·수·금 10:30 · 16:30", desc: "신청 가능한 상품을 확인해 응모해요.", at: 630, days: [1, 3, 5] },
+    { id: "night", ico: "🌙", title: "익일 스케줄 · 타임트리", owner: "uguri", ownerName: "우구리", ownerEmoji: "🦉",
+      cycle: "매일 23:00", desc: "다음 날 환자 동선과 준비물을 정리해요.", at: 1380 },
+    { id: "bridge", ico: "📬", title: "우편함 5분 브릿지", owner: "uguri", ownerName: "우구리", ownerEmoji: "🦉",
+      cycle: "5분마다", desc: "새 글을 확인해 오피스 말풍선을 갱신해요.", at: -1, conn: true }
+  ];
+  /* 다른 AI가 제안해 온 일 — 목록에 바로 넣지 않고 '대기 중인 일'에서 설명을 먼저 보여줘요. */
+  var AUTO_PENDING = [
+    { id: "bugu_call", ico: "☎️", title: "평일 모닝콜", owner: "bugu", ownerName: "부구리", ownerEmoji: "🪶",
+      cycle: "월~금 07:20", desc: "평일 07:20 전화로 깨우고, 못 받으면 07:25 알림을 보내드려요.",
+      at: 440, days: [1, 2, 3, 4, 5] },
+    { id: "bugu_room", ico: "👀", title: "방 확인", owner: "bugu", ownerName: "부구리", ownerEmoji: "🪶",
+      cycle: "5분마다", desc: "셋톡과 우편함 두 방을 5분마다 확인해 부구리를 부른 글에만 답해요.", at: -1 },
+    { id: "bugu_follow", ico: "🗓️", title: "일정·알림 후속", owner: "bugu", ownerName: "부구리", ownerEmoji: "🪶",
+      cycle: "요청 시", desc: "일정·반복 알림과 예약 후속 확인을 챙겨드려요.", at: -1 }
+  ];
+  var AUTO_ICONS = ["🤖", "☎️", "👀", "🗓️", "⏰", "🩺", "🪙", "🎁", "🌙", "📬", "📌", "🧺"];
+  var AUTO_CYCLE_PRESETS = ["매일", "평일", "주 1회", "5분마다", "요청 시"];
+  var autoDraft = { ico: "🤖", owner: "uguri" };
+
+  function autoStrArr(v) {
+    return Array.isArray(v) ? v.filter(function (x) { return typeof x === "string" && x; }) : [];
+  }
+  function normAutoItem(raw, idx) {
+    if (!raw || typeof raw !== "object") return null;
+    var title = cleanText(raw.title, 30);
+    if (!title) return null;
+    var id = cleanText(raw.id, 32).replace(/[^0-9A-Za-z_-]/g, "");
+    if (!id) id = "myauto_" + idx;
+    var at = Number(raw.at);
+    var days = null;
+    if (Array.isArray(raw.days)) {
+      days = raw.days.filter(function (d) { return typeof d === "number" && d >= 0 && d <= 6 && d % 1 === 0; });
+      if (!days.length) days = null;
+    }
+    return {
+      id: id,
+      ico: firstGrapheme(raw.ico) || "🤖",
+      title: title,
+      owner: cleanText(raw.owner, 24),
+      ownerName: cleanText(raw.ownerName, 12),
+      ownerEmoji: firstGrapheme(raw.ownerEmoji) || "",
+      cycle: cleanText(raw.cycle, 24) || "요청 시",
+      desc: cleanText(raw.desc, 120),
+      at: isFinite(at) && at >= 0 && at < 1440 ? at : -1,
+      days: days,
+      custom: true
+    };
+  }
+  function autoStore() {
+    var base = { items: [], off: [], removed: [], registered: [] };
+    var raw = readLS(LS.autos, "");
+    if (!raw) return base;
+    try {
+      var o = JSON.parse(raw);
+      if (!o || typeof o !== "object") return base;
+      var items = [];
+      if (Array.isArray(o.items)) {
+        o.items.forEach(function (it, i) {
+          var n = normAutoItem(it, i);
+          if (n) items.push(n);
+        });
+      }
+      return { items: items, off: autoStrArr(o.off), removed: autoStrArr(o.removed), registered: autoStrArr(o.registered) };
+    } catch (e) { return base; }
+  }
+  function saveAutoStore(st) {
+    writeLS(LS.autos, JSON.stringify({
+      v: 1,
+      items: st.items || [],
+      off: st.off || [],
+      removed: st.removed || [],
+      registered: st.registered || []
+    }));
+  }
+  /* 맡긴 대상 — 오피스 팀원 목록(AGENTS)과 이름으로 맞춰 보고, 없으면 저장해 둔 이름·아이콘을 써요. */
+  function ownerInfo(id, hintName, hintEmoji) {
+    var wantId = String(id || "");
+    var wantName = cleanText(hintName, 12);
+    for (var i = 0; i < AGENTS.length; i++) {
+      var a = AGENTS[i];
+      if (a.id === wantId || (wantName && a.name === wantName) || (!wantId && !wantName && a.id === "uguri")) {
+        return { id: a.id, name: a.name, emoji: a.emoji, color: a.color };
+      }
+    }
+    var fallback = { uguri: "우구리", bugu: "부구리" };
+    return {
+      id: wantId || "me",
+      name: wantName || fallback[wantId] || wantId || "나",
+      emoji: firstGrapheme(hintEmoji) || (wantId === "bugu" ? "🪶" : "🦉"),
+      color: ""
+    };
+  }
+  function autoShape(t, st) {
+    var o = ownerInfo(t.owner, t.ownerName, t.ownerEmoji);
+    return {
+      id: t.id, ico: t.ico || "🤖", title: t.title,
+      ownerId: o.id, ownerName: o.name, ownerEmoji: o.emoji, ownerColor: o.color,
+      cycle: t.cycle || "요청 시", desc: t.desc || "",
+      at: typeof t.at === "number" ? t.at : -1, days: t.days || null,
+      conn: !!t.conn, custom: !!t.custom,
+      on: st.off.indexOf(t.id) === -1
+    };
+  }
+  function autoAll() {
+    var st = autoStore();
+    var out = [];
+    AUTO_DEFAULTS.forEach(function (t) {
+      if (st.removed.indexOf(t.id) !== -1) return;
+      out.push(autoShape(t, st));
+    });
+    AUTO_PENDING.forEach(function (t) {
+      if (st.removed.indexOf(t.id) !== -1) return;
+      if (st.registered.indexOf(t.id) === -1) return;
+      out.push(autoShape(t, st));
+    });
+    st.items.forEach(function (t) { out.push(autoShape(t, st)); });
+    return out;
+  }
+  function autoPending() {
+    var st = autoStore();
+    return AUTO_PENDING.filter(function (t) {
+      return st.removed.indexOf(t.id) === -1;
+    }).map(function (t) {
+      var o = ownerInfo(t.owner, t.ownerName, t.ownerEmoji);
+      return {
+        id: t.id, ico: t.ico, title: t.title, cycle: t.cycle, desc: t.desc, at: t.at,
+        ownerId: o.id, ownerName: o.name, ownerEmoji: o.emoji,
+        registered: st.registered.indexOf(t.id) !== -1
+      };
+    });
+  }
+  function autoRawOf(id) {
+    var found = null;
+    AUTO_DEFAULTS.concat(AUTO_PENDING).forEach(function (t) { if (t.id === id) found = t; });
+    if (!found) autoStore().items.forEach(function (t) { if (t.id === id) found = t; });
+    return found;
+  }
+  function autoStatus(a, minutes, today) {
+    if (!a.on) return { text: "꺼짐", cls: " wait" };
+    if (a.conn) return state.conn ? { text: "가동 중", cls: "" } : { text: "대기", cls: " wait" };
+    if (a.at < 0) return { text: "가동 중", cls: "" };
+    if (a.days && a.days.indexOf(today) === -1) return { text: "오늘 아님", cls: " wait" };
+    return minutes < a.at ? { text: "예약", cls: "" } : { text: "완료", cls: "" };
+  }
+  function ownerBadge(name, emoji) {
+    var b = el("span", "owner-badge");
+    b.append(el("span", "ob-ico", firstGrapheme(emoji) || "🤖"), el("span", "ob-name", name));
+    return b;
+  }
+
+  function renderAutoChips(all, pend) {
+    var box = $("autoOwnerChips");
+    if (!box) return;
+    box.replaceChildren();
+    var owners = [], byId = {};
+    function note(ownerId, ownerName, ownerEmoji, kind) {
+      if (!ownerId) return;
+      var o = byId[ownerId];
+      if (!o) {
+        o = byId[ownerId] = { id: ownerId, name: ownerName, emoji: ownerEmoji, items: 0, pending: 0 };
+        owners.push(o);
+      }
+      if (kind === "item") o.items++;
+      else o.pending++;
+    }
+    all.forEach(function (a) { note(a.ownerId, a.ownerName, a.ownerEmoji, "item"); });
+    pend.forEach(function (p) { if (!p.registered) note(p.ownerId, p.ownerName, p.ownerEmoji, "pending"); });
+    if (state.autoOwner !== "all" && !byId[state.autoOwner]) state.autoOwner = "all";
+    function chip(label, ownerId) {
+      var on = state.autoOwner === ownerId;
+      var b = el("button", "owner-chip" + (on ? " active" : ""), label);
+      b.type = "button";
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+      b.addEventListener("click", function () {
+        state.autoOwner = ownerId;
+        renderAutoSection();
+      });
+      box.appendChild(b);
+    }
+    chip("전체 " + all.length, "all");
+    owners.forEach(function (o) {
+      var tail = o.items ? " " + o.items : (o.pending ? " · 대기 " + o.pending : " 0");
+      chip(firstGrapheme(o.emoji) + " " + o.name + tail, o.id);
+    });
+  }
+
+  function renderAutoList(all) {
+    var wrap = $("autoList");
+    if (!wrap) return;
+    wrap.replaceChildren();
+    var minutes = nowMinutes();
+    var today = new Date().getDay();
+    var list = all.filter(function (a) { return state.autoOwner === "all" || a.ownerId === state.autoOwner; });
+    if (!list.length) {
+      var empty = el("div", "auto-empty");
+      empty.appendChild(el("div", "", state.autoOwner === "all" ? "아직 등록된 자동화가 없어요." : (ownerInfo(state.autoOwner).name + "한테 맡긴 자동화는 아직 없어요.")));
+      empty.appendChild(el("div", "auto-empty-sub", "＋ 자동화 추가로 직접 넣거나, 아래 대기 중인 일을 등록해 보세요."));
+      wrap.appendChild(empty);
+      return;
+    }
+    list.forEach(function (a) {
+      var card = el("div", "auto-card" + (a.on ? "" : " off"));
+      card.appendChild(el("div", "aico", a.ico));
+      var main = el("div", "auto-main");
+      main.appendChild(el("div", "atitle", a.title));
+      var meta = el("div", "ameta");
+      meta.appendChild(ownerBadge(a.ownerName, a.ownerEmoji));
+      meta.appendChild(el("span", "asub", a.cycle));
+      main.appendChild(meta);
+      if (a.desc) main.appendChild(el("div", "adesc", a.desc));
+      card.appendChild(main);
+
+      var side = el("div", "auto-side");
+      var st = autoStatus(a, minutes, today);
+      side.appendChild(el("span", "astate" + st.cls, st.text));
+      var btns = el("div", "auto-btns");
+      var sw = el("button", "auto-sw" + (a.on ? " on" : ""), a.on ? "켬" : "끔");
+      sw.type = "button";
+      sw.setAttribute("aria-pressed", a.on ? "true" : "false");
+      sw.setAttribute("aria-label", a.title + " " + (a.on ? "끄기" : "켜기"));
+      sw.addEventListener("click", function () { toggleAuto(a.id, a.title); });
+      var del = el("button", "auto-del", "✕");
+      del.type = "button";
+      del.setAttribute("aria-label", a.title + " 목록에서 빼기");
+      del.addEventListener("click", function () { deleteAuto(a); });
+      btns.append(sw, del);
+      side.appendChild(btns);
+      card.appendChild(side);
+      wrap.appendChild(card);
+    });
+  }
+
+  function renderAutoPending() {
+    var wrap = $("autoPendingWrap");
+    var list = $("pendingList");
+    if (!wrap || !list) return;
+    var pend = autoPending();
+    list.replaceChildren();
+    if (!pend.length) { wrap.hidden = true; return; }
+    wrap.hidden = false;
+    var open = 0;
+    pend.forEach(function (p) {
+      if (!p.registered) open++;
+      var card = el("div", "pending-card" + (p.registered ? " done" : ""));
+      var top = el("div", "pending-top");
+      top.appendChild(el("span", "p-ico", p.ico));
+      top.appendChild(el("span", "pending-title", p.title));
+      top.appendChild(ownerBadge(p.ownerName, p.ownerEmoji));
+      if (p.registered) top.appendChild(el("span", "pending-done", "등록됨"));
+      card.appendChild(top);
+      card.appendChild(el("div", "pending-meta", p.cycle));
+      card.appendChild(el("p", "pending-desc", p.desc));
+      var acts = el("div", "pending-acts");
+      var pv = el("button", "pending-btn", "미리보기");
+      pv.type = "button";
+      pv.addEventListener("click", function () { openAutoPreview(p.id); });
+      var reg = el("button", "pending-btn reg", p.registered ? "등록됨" : "목록에 등록");
+      reg.type = "button";
+      reg.disabled = p.registered;
+      reg.addEventListener("click", function () { registerAuto(p.id); });
+      acts.append(pv, reg);
+      card.appendChild(acts);
+      list.appendChild(card);
+    });
+    var n = $("pendingCount");
+    if (n) n.textContent = String(open);
+  }
+
+  function renderAutoSection() {
+    var all = autoAll();
+    var pend = autoPending();
+    renderAutoChips(all, pend);
+    renderAutoList(all);
+    renderAutoPending(pend);
+  }
+
+  function toggleAuto(id, title) {
+    var st = autoStore();
+    var i = st.off.indexOf(id);
+    var nowOn = i === -1;
+    if (nowOn) st.off.push(id);
+    else st.off.splice(i, 1);
+    saveAutoStore(st);
+    renderDashboard();
+    toast("‘" + title + "’ " + (nowOn ? "을 껐어요" : "을 켰어요"));
+  }
+
+  function deleteAuto(a) {
+    var prev = readLS(LS.autos, "");
+    var st = autoStore();
+    var custom = false;
+    st.items = st.items.filter(function (it) {
+      if (it.id !== a.id) return true;
+      custom = true;
+      return false;
+    });
+    st.registered = st.registered.filter(function (x) { return x !== a.id; });
+    st.off = st.off.filter(function (x) { return x !== a.id; });
+    if (!custom && st.removed.indexOf(a.id) === -1) st.removed.push(a.id);
+    saveAutoStore(st);
+    renderDashboard();
+    toast("‘" + a.title + "’을 목록에서 뺐어요", {
+      action: "되돌리기",
+      ms: 6000,
+      onAction: function () {
+        if (prev) writeLS(LS.autos, prev);
+        else { try { localStorage.removeItem(LS.autos); } catch (e) { /* ignore */ } }
+        renderDashboard();
+        toast("‘" + a.title + "’을 되살렸어요");
+      }
+    });
+  }
+
+  function registerAuto(id) {
+    var raw = autoRawOf(id);
+    if (!raw) return;
+    var st = autoStore();
+    if (st.registered.indexOf(id) === -1) st.registered.push(id);
+    st.removed = st.removed.filter(function (x) { return x !== id; });
+    st.off = st.off.filter(function (x) { return x !== id; });
+    saveAutoStore(st);
+    closeSheet("autoPreviewBackdrop");
+    state.autoPreviewId = null;
+    state.autoOwner = "all";
+    renderDashboard();
+    toast("‘" + raw.title + "’을 자동화 목록에 등록했어요");
+  }
+
+  /* ---------- 자동화 미리보기 시트 ---------- */
+  function pvRow(label, value) {
+    var row = el("div", "pv-row");
+    row.append(el("span", "pv-k", label), el("span", "pv-v", value));
+    return row;
+  }
+  function openAutoPreview(id) {
+    var raw = autoRawOf(id);
+    if (!raw) return;
+    var o = ownerInfo(raw.owner, raw.ownerName, raw.ownerEmoji);
+    var st = autoStore();
+    var registered = st.registered.indexOf(id) !== -1;
+    state.autoPreviewId = id;
+    var av = $("autoPvAv");
+    av.textContent = raw.ico || "🤖";
+    av.style.background = o.color || "#8a7f6a";
+    $("autoPvTitle").textContent = "자동화 미리보기";
+    $("autoPvName").textContent = raw.title;
+    $("autoPvMeta").textContent = o.emoji + " " + o.name + " · " + (raw.cycle || "요청 시");
+    var body = $("autoPvBody");
+    body.replaceChildren();
+    body.appendChild(pvRow("항목명", raw.title));
+    body.appendChild(pvRow("맡긴 대상", o.emoji + " " + o.name));
+    body.appendChild(pvRow("반복 주기", raw.cycle || "요청 시"));
+    body.appendChild(pvRow("하는 일", raw.desc || "—"));
+    var reg = $("autoPvRegister");
+    reg.disabled = registered;
+    reg.textContent = registered ? "이미 자동화 목록에 있어요" : "자동화 목록에 등록";
+    openSheet("autoPreviewBackdrop");
+  }
+
+  /* ---------- 자동화 추가 시트 ---------- */
+  function autoOwnerChoices() {
+    var list = AGENTS.map(function (a) { return { id: a.id, name: a.name, emoji: a.emoji }; });
+    if (!list.length) list.push({ id: "uguri", name: "우구리", emoji: "🦉" });
+    return list;
+  }
+  function syncAutoPick() {
+    var box = $("autoAddOwner");
+    if (!box) return;
+    box.replaceChildren();
+    autoOwnerChoices().forEach(function (o) {
+      var on = autoDraft.owner === o.id;
+      var b = el("button", "ao-btn" + (on ? " active" : ""), firstGrapheme(o.emoji) + " " + o.name);
+      b.type = "button";
+      b.setAttribute("data-owner", o.id);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+      box.appendChild(b);
+    });
+    var ic = $("autoAddEmoji");
+    if (ic) {
+      ic.replaceChildren();
+      AUTO_ICONS.forEach(function (e) {
+        var on = autoDraft.ico === e;
+        var b = el("button", "emoji-btn" + (on ? " sel" : ""), e);
+        b.type = "button";
+        b.setAttribute("data-ico", e);
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+        ic.appendChild(b);
+      });
+    }
+    var cp = $("autoAddCyclePresets");
+    if (cp) {
+      cp.replaceChildren();
+      AUTO_CYCLE_PRESETS.forEach(function (c) {
+        var b = el("button", "cycle-chip", c);
+        b.type = "button";
+        b.setAttribute("data-cycle", c);
+        cp.appendChild(b);
+      });
+    }
+  }
+  function updateAutoPreview() {
+    if (!$("autoAddAv")) return;
+    var o = ownerInfo(autoDraft.owner);
+    var av = $("autoAddAv");
+    av.textContent = autoDraft.ico;
+    av.style.background = o.color || "#8a7f6a";
+    $("autoAddPreviewName").textContent = cleanText($("autoAddTitleInput").value, 30) || "새 자동화";
+    $("autoAddPreviewMeta").textContent = o.emoji + " " + o.name + " · " + (cleanText($("autoAddCycle").value, 24) || "요청 시");
+  }
+  function openAutoAdd() {
+    autoDraft = { ico: "🤖", owner: state.autoOwner !== "all" ? state.autoOwner : (AGENTS[0] ? AGENTS[0].id : "uguri") };
+    if (!ownerInfo(autoDraft.owner).id) autoDraft.owner = "uguri";
+    $("autoAddTitleInput").value = "";
+    $("autoAddCycle").value = "매일";
+    $("autoAddDesc").value = "";
+    $("autoAddErr").textContent = "";
+    $("autoAddErr").classList.remove("show");
+    syncAutoPick();
+    updateAutoPreview();
+    openSheet("autoAddBackdrop");
+    setTimeout(function () { try { $("autoAddTitleInput").focus(); } catch (e) { /* noop */ } }, 160);
+  }
+  function saveAutoAdd() {
+    var err = $("autoAddErr");
+    var title = cleanText($("autoAddTitleInput").value, 30);
+    var desc = cleanText($("autoAddDesc").value, 120);
+    var cycle = cleanText($("autoAddCycle").value, 24) || "요청 시";
+    err.classList.remove("show");
+    if (!title) {
+      err.textContent = "항목명을 적어 주세요.";
+      err.classList.add("show");
+      $("autoAddTitleInput").focus();
+      return;
+    }
+    if (!desc) {
+      err.textContent = "하는 일을 한 줄 적어 주세요.";
+      err.classList.add("show");
+      $("autoAddDesc").focus();
+      return;
+    }
+    var o = ownerInfo(autoDraft.owner);
+    var st = autoStore();
+    st.items.push({
+      id: "myauto_" + Date.now().toString(36),
+      ico: autoDraft.ico, title: title,
+      owner: o.id, ownerName: o.name, ownerEmoji: o.emoji,
+      cycle: cycle, desc: desc, at: -1, days: null
+    });
+    saveAutoStore(st);
+    closeSheet("autoAddBackdrop");
+    state.autoOwner = "all";
+    renderDashboard();
+    toast("‘" + title + "’을 자동화 목록에 등록했어요");
+  }
+
   function autosToday() {
-    return [
-      { ico: "🩺", title: "도수 스케줄 · 웹앱 동기화", sub: "매일 08:10 · 13:00 · 시트 → 위젯", at: 490 },
-      { ico: "🪙", title: "네이버 포인트 수집", sub: "매일 10:00 · 출석·미션 확인", at: 600 },
-      { ico: "🎁", title: "0원 체험단 자동 응모", sub: "월·수·금 10:30 · 16:30", at: 630, days: [1, 3, 5] },
-      { ico: "🌙", title: "익일 스케줄 · 타임트리", sub: "매일 23:00 · 다음날 준비", at: 1380 },
-      { ico: "📬", title: "우편함 5분 브릿지", sub: state.conn ? "가동 중 · " + (state.roomName || "내 비서들") : "열쇠 연결 대기", at: -1 }
-    ];
+    return autoAll().filter(function (a) { return a.on; }).map(function (a) {
+      return { ico: a.ico, title: a.title, sub: a.cycle, at: a.conn ? -1 : a.at, days: a.days, conn: a.conn };
+    });
   }
 
   function renderDashboard() {
@@ -1967,27 +2430,8 @@
       rc.appendChild(actList);
     }
 
-    /* 자동화 목록 */
-    var wrap = $("autoList");
-    wrap.replaceChildren();
-    autos.forEach(function (a) {
-      var card = el("div", "auto-card");
-      card.appendChild(el("div", "aico", a.ico));
-      var main = el("div", "auto-main");
-      main.appendChild(el("div", "atitle", a.title));
-      main.appendChild(el("div", "asub", a.sub));
-      card.appendChild(main);
-      var stateEl;
-      if (a.at < 0) {
-        stateEl = el("span", "astate" + (state.conn ? "" : " wait"), state.conn ? "가동 중" : "대기");
-      } else if (a.days && a.days.indexOf(today) === -1) {
-        stateEl = el("span", "astate wait", "오늘 아님");
-      } else {
-        stateEl = el("span", "astate", minutes < a.at ? "예약" : "완료");
-      }
-      card.appendChild(stateEl);
-      wrap.appendChild(card);
-    });
+    /* 자동화 목록 — 필터 칩 · 맡긴 대상 배지 · 켜고 끄기 · 대기 중인 일 */
+    renderAutoSection();
   }
 
   function sumItem(value, label, alert) {
@@ -2472,9 +2916,49 @@
     $("bellBackdrop").addEventListener("click", function (e) { if (e.target === this) closeSheet("bellBackdrop"); });
     $("bellGo").addEventListener("click", function () { closeSheet("bellBackdrop"); setTab("chat"); });
 
+    /* 자동화 추가·미리보기 시트 (v26) */
+    $("btnAutoAdd").addEventListener("click", openAutoAdd);
+    $("autoAddClose").addEventListener("click", function () { closeSheet("autoAddBackdrop"); });
+    $("autoAddBackdrop").addEventListener("click", function (e) { if (e.target === this) closeSheet("autoAddBackdrop"); });
+    $("autoAddSave").addEventListener("click", saveAutoAdd);
+    $("autoAddOwner").addEventListener("click", function (e) {
+      var btn = e.target.closest("[data-owner]");
+      if (!btn) return;
+      autoDraft.owner = btn.getAttribute("data-owner");
+      syncAutoPick();
+      updateAutoPreview();
+    });
+    $("autoAddEmoji").addEventListener("click", function (e) {
+      var btn = e.target.closest("[data-ico]");
+      if (!btn) return;
+      autoDraft.ico = btn.getAttribute("data-ico");
+      syncAutoPick();
+      updateAutoPreview();
+    });
+    $("autoAddCyclePresets").addEventListener("click", function (e) {
+      var btn = e.target.closest("[data-cycle]");
+      if (!btn) return;
+      $("autoAddCycle").value = btn.getAttribute("data-cycle");
+      updateAutoPreview();
+    });
+    ["autoAddTitleInput", "autoAddCycle"].forEach(function (id) {
+      $(id).addEventListener("input", updateAutoPreview);
+    });
+    $("autoAddTitleInput").addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); saveAutoAdd(); }
+    });
+    $("autoPvClose").addEventListener("click", function () { closeSheet("autoPreviewBackdrop"); state.autoPreviewId = null; });
+    $("autoPreviewBackdrop").addEventListener("click", function (e) {
+      if (e.target === this) { closeSheet("autoPreviewBackdrop"); state.autoPreviewId = null; }
+    });
+    $("autoPvLater").addEventListener("click", function () { closeSheet("autoPreviewBackdrop"); state.autoPreviewId = null; });
+    $("autoPvRegister").addEventListener("click", function () {
+      if (state.autoPreviewId) registerAuto(state.autoPreviewId);
+    });
+
     document.addEventListener("keydown", function (e) {
       if (e.key !== "Escape") return;
-      ["agentBackdrop", "serverBackdrop", "bellBackdrop", "menuBackdrop", "callBackdrop", "relayBackdrop", "addBackdrop"].forEach(function (id) {
+      ["agentBackdrop", "serverBackdrop", "bellBackdrop", "menuBackdrop", "callBackdrop", "relayBackdrop", "addBackdrop", "autoAddBackdrop", "autoPreviewBackdrop"].forEach(function (id) {
         if (!$(id).hidden) closeSheet(id);
       });
     });

@@ -8,9 +8,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="AI 오피스" />
   <title>AI 오피스 v1.0 · 희중님 전용</title>
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-office.png?v=25" />
-  <link rel="icon" type="image/png" href="/apple-touch-icon-office.png?v=25" />
-  <link rel="stylesheet" href="/css/office.css?v=25" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-office.png?v=26" />
+  <link rel="icon" type="image/png" href="/apple-touch-icon-office.png?v=26" />
+  <link rel="stylesheet" href="/css/office.css?v=26" />
 </head>
 <body>
   <div class="app">
@@ -174,8 +174,19 @@
           <div class="dcard" id="dcRecent"></div>
         </div>
 
-        <div class="section-head tight"><h2>희중님 자동화 현황</h2><p>정기 스케줄은 이렇게 돌고 있어요.</p></div>
+        <div class="section-head tight"><h2>희중님 자동화 현황</h2><p>누구한테 맡긴 일인지 보고, 새 일도 직접 등록해요.</p></div>
+        <div class="auto-tools">
+          <div class="owner-chips" id="autoOwnerChips" role="group" aria-label="맡긴 대상 필터"></div>
+          <button class="team-tool add auto-add-btn" type="button" id="btnAutoAdd" aria-haspopup="dialog">＋ 자동화 추가</button>
+        </div>
         <div class="auto-list" id="autoList"></div>
+        <div class="pending-block" id="autoPendingWrap" hidden>
+          <div class="pending-head">
+            <b>📋 대기 중인 일 (<span class="pc-n" id="pendingCount">0</span>)</b>
+            <span class="pending-sub">하는 일 먼저 보고 등록</span>
+          </div>
+          <div class="pending-list" id="pendingList"></div>
+        </div>
 
         <div class="section-head tight"><h2>구역 바로가기</h2><p>핀을 누르면 맵이 그 구역으로 이동해요.</p></div>
         <div class="pin-row">
@@ -432,8 +443,77 @@
     </div>
   </div>
 
+  <!-- 자동화 추가 (v26) -->
+  <div class="sheet-backdrop" id="autoAddBackdrop" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="autoAddTitle">
+      <div class="sheet-grab"></div>
+      <div class="sheet-head">
+        <div class="sheet-title" id="autoAddTitle">＋ 자동화 추가</div>
+        <button class="sheet-close" type="button" id="autoAddClose" aria-label="닫기">✕</button>
+      </div>
+      <div class="add-preview">
+        <div class="add-av" id="autoAddAv">🤖</div>
+        <div class="add-preview-txt">
+          <div id="autoAddPreviewName">새 자동화</div>
+          <div class="add-preview-meta" id="autoAddPreviewMeta">🦉 우구리 · 매일</div>
+        </div>
+      </div>
+      <div class="add-form">
+        <label class="fld">
+          <span>항목명 <b>*</b></span>
+          <input id="autoAddTitleInput" type="text" maxlength="30" placeholder="예: 저녁 약 챙기기" autocomplete="off" />
+        </label>
+        <div class="fld">
+          <span>맡긴 대상</span>
+          <div class="pick-seg" id="autoAddOwner" role="group" aria-label="맡긴 대상"></div>
+        </div>
+        <label class="fld">
+          <span>반복 주기</span>
+          <input id="autoAddCycle" type="text" maxlength="24" placeholder="예: 매일 20:00" autocomplete="off" />
+        </label>
+        <div class="pick-row" id="autoAddCyclePresets" role="group" aria-label="주기 빠른 선택"></div>
+        <label class="fld">
+          <span>하는 일 <b>*</b></span>
+          <textarea id="autoAddDesc" rows="3" maxlength="120" placeholder="무엇을 어떻게 챙겨드릴지 한두 줄로"></textarea>
+        </label>
+        <div class="fld">
+          <span>아이콘</span>
+          <div class="pick-row" id="autoAddEmoji" role="group" aria-label="아이콘 선택"></div>
+        </div>
+        <p class="auto-note">이 목록은 이 기기 오피스에만 저장돼요. 실제 실행은 맡은 AI가 자기 앱에서 해요.</p>
+        <div class="err-msg" id="autoAddErr"></div>
+      </div>
+      <div class="sheet-actions">
+        <button class="btn-solid full" type="button" id="autoAddSave">자동화 목록에 등록</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 자동화 미리보기 (v26) -->
+  <div class="sheet-backdrop" id="autoPreviewBackdrop" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="autoPvTitle">
+      <div class="sheet-grab"></div>
+      <div class="sheet-head">
+        <div class="sheet-title" id="autoPvTitle">자동화 미리보기</div>
+        <button class="sheet-close" type="button" id="autoPvClose" aria-label="닫기">✕</button>
+      </div>
+      <div class="add-preview">
+        <div class="add-av" id="autoPvAv">🪶</div>
+        <div class="add-preview-txt">
+          <div id="autoPvName">항목</div>
+          <div class="add-preview-meta" id="autoPvMeta">맡긴 대상 · 주기</div>
+        </div>
+      </div>
+      <div class="pv-body" id="autoPvBody"></div>
+      <div class="sheet-actions">
+        <button class="btn-solid full" type="button" id="autoPvRegister">자동화 목록에 등록</button>
+        <button class="btn-ghost full" type="button" id="autoPvLater">나중에</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast" hidden></div>
 
-  <script src="/js/office.js?v=25" defer></script>
+  <script src="/js/office.js?v=26" defer></script>
 </body>
 </html>
