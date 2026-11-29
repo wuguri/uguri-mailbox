@@ -695,7 +695,7 @@
   function buildPhoto(m) {
     var frame = el("div", "msg-photo-frame");
     var caption = m.text || "사진";
-    var ratio = Math.min(1, 280 / Math.max(1, m.image.width), 300 / Math.max(1, m.image.height));
+    var ratio = Math.min(1, 300 / Math.max(1, m.image.width), 380 / Math.max(1, m.image.height));
     var w = Math.max(1, Math.round(m.image.width * ratio));
     var h = Math.max(1, Math.round(m.image.height * ratio));
     var btn = el("button", "msg-photo loading");
