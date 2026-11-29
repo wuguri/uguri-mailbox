@@ -513,9 +513,13 @@
     var status = $("sStatus");
     status.replaceChildren();
     var liveChip = el("div", "sheet-live" + (live ? " on" : ""));
-    liveChip.textContent = live
-      ? "● 활동 중 · " + timeAgo(live.created_at) + " · " + a.method
-      : "○ " + a.idle + " · " + a.method;
+    if (live && nowSec() - live.created_at < 3600) {
+      liveChip.textContent = "● 활동 중 · " + timeAgo(live.created_at) + " · " + a.method;
+    } else if (live) {
+      liveChip.textContent = "○ 최근 활동 " + timeAgo(live.created_at) + " · " + a.method;
+    } else {
+      liveChip.textContent = "○ " + a.idle + " · " + a.method;
+    }
     status.append(liveChip, document.createTextNode(a.detail));
 
     var liveBox = $("sLive");
