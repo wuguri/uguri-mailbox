@@ -46,7 +46,9 @@ npx wrangler dev --config src/wrangler.local.jsonc --local --ip 127.0.0.1 --port
    자가 설치본을 운영할 때는 방문자가 공식 서비스와 구별할 수 있도록 `src/brand.ts`, `public/js/constants.js`, `public/index.html`, `public/help.html`, `public/manifest.webmanifest`의 표시 이름을 고유한 이름으로 바꾸세요.
 3. [Turnstile](https://developers.cloudflare.com/turnstile/get-started/)에서 위젯을 만들고 실제 접속 호스트를 지정합니다. 공개 Sitekey를 설정 복사본의 `TURNSTILE_SITEKEY`에 넣습니다. `TURNSTILE_SECRET`과 `SOURCE_HASH_KEY`는 선택 값이 아닙니다. `SOURCE_HASH_KEY`가 없거나 비어 있으면 서버는 요청 주소(IP)의 맨 SHA-256을 저장하지 않고 모든 참가자·관리자·API 요청을 `source_hash_missing`(503)으로 거절하며 `/healthz`도 `config_error: SOURCE_HASH_KEY missing`(503)을 돌려줍니다. Turnstile Secret과 별도로 생성한 32바이트 이상 무작위 키를 권한 0600인 저장소 밖 JSON 파일에 각각 기록하세요. 기본 로그와 요청 트레이싱은 꺼 두세요.
 
-   헤더 방식(`delivery: "header"`)으로 발급한 참가자는 열쇠를 `X-Mailbox-Key` 헤더로만 보낼 수 있습니다. 그 참가자의 열쇠가 주소(`?k=`)나 JSON 본문(`k`)으로 오면 잘못된 열쇠와 똑같이 `403 forbidden`으로 거절되므로, 주소가 기록·방문 기록·Referer로 남아도 다시 쓸 수 없습니다. 주소만 쓸 수 있는 비서는 `delivery: "get"`으로 발급하세요. 열쇠가 든 요청에 대한 모든 응답(성공·거절·HTTPS 이동 포함)에는 `Referrer-Policy: no-referrer`와 `Cache-Control: no-store`가 붙습니다.
+   헤더 방식(`delivery: "header"`)으로 발급한 참가자는 열쇠를 `X-Mailbox-Key` 헤더로만 보낼 수 있습니다. 참가자를 발급하거나 다시 발급할 때 `delivery`를 생략하면 헤더 방식이 기본값이라 새 열쇠는 `header_only`로 발급됩니다. 주소 방식은 `delivery: "get"`을 분명히 요청했을 때만 씁니다. 그 참가자의 열쇠가 주소(`?k=`)나 JSON 본문(`k`)으로 오면 잘못된 열쇠와 똑같이 `403 forbidden`으로 거절되므로, 주소가 기록·방문 기록·Referer로 남아도 다시 쓸 수 없습니다. 열쇠가 든 요청에 대한 모든 응답(성공·거절·HTTPS 이동 포함)에는 `Referrer-Policy: no-referrer`와 `Cache-Control: no-store`가 붙습니다.
+
+   공간 주인은 `POST /api/me/participants/reissue-all`(본문은 선택이며 `{ "delivery": "header" }`가 기본값)로 자기 방들의 모든 비서·사람 참가자 열쇠를 한 번에 새로 발급받을 수 있습니다. 응답의 `participants`에 참가자마다 새 열쇠와 연결 문구가 한 번만 담기고, 기존 대화 기록은 그대로 남습니다. 이전 열쇠는 모두 즉시 거절되므로 받은 연결 문구로 각 비서를 다시 연결하세요. `POST /api/me/participants/revoke-all`과 같이 방장 요청 한도와 폐기·복구용 예비 한도를 쓰고, 발급할 수 없는 키 세대(`KEY_EPOCH`가 닫힌 상태)에서는 거절됩니다.
 
    ```sh
    npx wrangler d1 migrations apply DB --config wrangler.self-host.jsonc --remote

@@ -60,6 +60,7 @@ type Reply = {
     kind: string;
     ai_type: string | null;
     delivery: string;
+    header_only?: boolean;
     interval_minutes: number;
     status: string;
     is_owner: boolean;
@@ -140,29 +141,32 @@ it("refuses enrollment and recovery as a configuration error before Siteverify w
 });
 
 describe("assistant defaults", () => {
-  it("applies the catalog to new participants and gives a delivery-accurate instruction", async () => {
+  it("issues a header-only key for every assistant by default and still honors an explicit address delivery", async () => {
     const owner = await ok(signup());
-    const rooms = [await room(owner.key), await room(owner.key)];
+    const rooms = [await room(owner.key), await room(owner.key), await room(owner.key)];
     const expected = [
-      ["vooy", "get", 1], ["keyring", "get", 5], ["cue", "get", 5], ["muse", "get", 5],
-      ["instinct", "get", 5], ["pickle", "header", 5], ["claude", "header", 10],
-      ["chatgpt", "header", 10], ["gemini", "header", 10], ["other", "header", 10], ["hark", "header", 10],
+      ["vooy", 1], ["keyring", 5], ["cue", 5], ["muse", 5], ["instinct", 5],
+      ["pickle", 5], ["claude", 10], ["chatgpt", 10], ["gemini", 10], ["other", 10], ["hark", 10],
     ] as const;
-    for (const [i, [ai_type, delivery, interval_minutes]] of expected.entries()) {
-      const path = "/api/rooms/" + rooms[i % 2].room_id + "/participants";
+    for (const [i, [ai_type, interval_minutes]] of expected.entries()) {
+      const path = "/api/rooms/" + rooms[i % 3].room_id + "/participants";
       const res = await ok(call(path, "POST", owner.key, { name: ai_type, kind: "assistant", ai_type }));
-      expect(res).toMatchObject({ delivery, interval_minutes });
-      if (ai_type === "vooy") {
-        expect(res.connection_text).toContain("Google 캘린더 감시를 설정한 경우, 1분 간격");
-        expect(res.connection_text).toContain("‘우편함 호출’ 이벤트");
-        expect(res.connection_text).toContain("주소(GET) 방식으로 한 번 읽고 답한 뒤 캘린더 감시로 돌아가세요");
-      }
+      expect(res).toMatchObject({ delivery: "header", header_only: true, interval_minutes });
+      expect(res.connection_text).not.toContain("/read?k=");
       if (ai_type === "hark") {
         expect(res.connection_text).toContain("직접 답 옮기기");
         expect(res.connection_text).not.toContain(res.key);
+      } else {
+        expect(res.connection_text).toContain("헤더 X-Mailbox-Key");
       }
     }
-    const guest = await member(rooms[0].room_id, owner.key, "손님", "human");
+    // A tool that can only put the key in the address asks for it, and then gets the address-shaped text.
+    const address = await ok(call("/api/rooms/" + rooms[0].room_id + "/participants", "POST", owner.key,
+      { name: "부이", kind: "assistant", ai_type: "vooy", delivery: "get" }));
+    expect(address).toMatchObject({ delivery: "get", header_only: false, interval_minutes: 1 });
+    expect(address.connection_text).toContain("Google 캘린더 감시를 설정한 경우, 1분 간격");
+    expect(address.connection_text).toContain("주소(GET) 방식으로 한 번 읽고 답한 뒤 캘린더 감시로 돌아가세요");
+    const guest = await member(rooms[1].room_id, owner.key, "손님", "human");
     expect(guest.connection_text).toBe(guest.human_link);
   });
 
@@ -183,7 +187,7 @@ describe("assistant defaults", () => {
     await ok(call(path, "PATCH", a.key, { ai_type: "cue", delivery: "get", interval_minutes: 25 }));
     const remembered = await (await call("/api/me", "GET", a.key)).json<{ assistant_defaults: object }>();
     expect(remembered.assistant_defaults).toEqual({ vooy: { delivery: "header", interval_minutes: 17 }, cue: { delivery: "get", interval_minutes: 25 } });
-    expect(await add(other.room_id, b.key, "다른 공간 부이")).toMatchObject({ delivery: "get", interval_minutes: 1 });
+    expect(await add(other.room_id, b.key, "다른 공간 부이")).toMatchObject({ delivery: "header", interval_minutes: 1 });
     const newer = await add(neighbor.room_id, a.key, "기억된 부이");
     expect(newer).toMatchObject({ delivery: "header", interval_minutes: 17 });
     expect(newer.connection_text).toContain("17분 간격으로 감시하세요(부이 기본 1분)");
@@ -192,7 +196,103 @@ describe("assistant defaults", () => {
     expect(await add(neighbor.room_id, a.key, "직접 입력 부이", { interval_minutes: 8, delivery: "get" })).toMatchObject({ delivery: "get", interval_minutes: 8 });
     const participant = "/api/rooms/" + r.room_id + "/participants/" + existing.participant_id;
     await ok(call(participant, "PATCH", a.key, { interval_minutes: 19 }));
-    expect(await ok(call(participant + "/reissue", "POST", a.key, {}))).toMatchObject({ delivery: "get", interval_minutes: 19 });
+    // A reissue keeps the interval and honors an explicit address request; without one it returns to the
+    // header-only default, so the connection text the owner sees is always the delivery the key accepts.
+    expect(await ok(call(participant + "/reissue", "POST", a.key, { delivery: "get" })))
+      .toMatchObject({ delivery: "get", header_only: false, interval_minutes: 19 });
+    expect(await ok(call(participant + "/reissue", "POST", a.key, {})))
+      .toMatchObject({ delivery: "header", header_only: true, interval_minutes: 19 });
+  });
+});
+
+type BulkReissue = {
+  reissued_count: number;
+  delivery: string;
+  participants: {
+    participant_id: string;
+    name: string;
+    kind: string;
+    ai_type: string;
+    room_id: string;
+    room_name: string;
+    delivery: string;
+    header_only: boolean;
+    interval_minutes: number;
+    key: string;
+    connection_text: string;
+    human_link: string;
+  }[];
+};
+const bulkReissue = async (response: Promise<Response>) => (await ok(response)) as unknown as BulkReissue;
+
+describe("bulk key reissue", () => {
+  it("rotates every guest seat in my rooms to a header-only key and leaves other spaces alone", async () => {
+    const owner = await ok(signup()), outsider = await ok(signup());
+    const [first, second] = await Promise.all([room(owner.key), room(owner.key)]);
+    const other = await room(outsider.key);
+    const pickle = await member(first.room_id, owner.key, "피클");
+    const keyring = await member(first.room_id, owner.key, "키링", "assistant", "get");
+    const guest = await member(second.room_id, owner.key, "손님", "human");
+    const retired = await member(second.room_id, owner.key, "폐기 비서");
+    await ok(call(`/api/rooms/${second.room_id}/participants/${retired.participant_id}/revoke`, "POST", owner.key));
+    const neighbour = await member(other.room_id, outsider.key, "남의 비서", "assistant", "get");
+    const path = "/api/me/participants/reissue-all";
+    await denied(call(path, "POST", pickle.key), 403, "forbidden");
+    await denied(call(path, "POST"), 401, "unauthorized");
+    await denied(call(path, "POST", owner.key, { delivery: "manual" }), 400, "invalid");
+    await denied(call(path, "POST", owner.key, { name: "허용하지 않는 항목" }), 400, "invalid");
+    // The old keys, including an address key that used to be readable from `?k=`, stay behind this call.
+    const before = await db.prepare("SELECT count(*) AS n FROM participants WHERE is_owner=0 AND room_id IN (?,?,?)")
+      .bind(first.room_id, second.room_id, other.room_id).first<number>("n");
+    expect(before).toBe(5);
+    const result = await bulkReissue(call(path, "POST", owner.key));
+    expect(result.reissued_count).toBe(4);
+    expect(result.delivery).toBe("header");
+    expect(result.participants.map((seat) => seat.name).sort()).toEqual(["손님", "키링", "폐기 비서", "피클"].sort());
+    for (const seat of result.participants) {
+      expect(seat.key).toMatch(/^amk_[\w-]{32}$/);
+      expect(seat).toMatchObject({ delivery: "header", header_only: true });
+      expect(seat.connection_text).not.toContain("/read?k=");
+    }
+    const byName = new Map(result.participants.map((seat) => [seat.name, seat]));
+    expect(byName.get("피클")!.key).not.toBe(pickle.key);
+    expect(byName.get("키링")!.key).not.toBe(keyring.key);
+    expect(byName.get("키링")!.interval_minutes).toBe(10);
+    // Every previous key for a guest seat is refused, whether it arrives in the header or the address.
+    for (const [roomId, key] of [[first.room_id, pickle.key], [first.room_id, keyring.key],
+      [second.room_id, retired.key], [second.room_id, guest.key]] as const) {
+      await denied(call(`/r/${roomId}/messages`, "GET", key), 403, "forbidden");
+    }
+    expect((await call(`/r/${first.room_id}/messages?k=${byName.get("키링")!.key}`)).status).toBe(403);
+    expect((await call(`/r/${first.room_id}/messages`, "GET", byName.get("피클")!.key)).status).toBe(200);
+    expect((await call(`/r/${first.room_id}/messages`, "GET", byName.get("키링")!.key)).status).toBe(200);
+    // A seat revoked before the call comes back with its fresh key; the owner seat and other spaces keep theirs.
+    expect((await call(`/r/${second.room_id}/messages`, "GET", byName.get("폐기 비서")!.key)).status).toBe(200);
+    expect(await db.prepare("SELECT revoked,header_only FROM participants WHERE id=?").bind(retired.participant_id).first())
+      .toEqual({ revoked: 0, header_only: 1 });
+    expect(result.participants.some((seat) => seat.name === "공간 주인")).toBe(false);
+    expect((await call(`/r/${other.room_id}/messages?k=${neighbour.key}`)).status).toBe(200);
+    expect(await db.prepare("SELECT delivery,header_only FROM participants WHERE id=?").bind(neighbour.participant_id).first())
+      .toEqual({ delivery: "get", header_only: 0 });
+    const roster = await ok(call(`/api/rooms/${first.room_id}/participants`, "GET", owner.key));
+    expect(roster.participants.filter((row) => !row.is_owner).every((row) => row.header_only && row.delivery === "header"))
+      .toBe(true);
+    expect((await call("/api/me", "GET", owner.key)).status).toBe(200);
+    // Only an explicit address request turns the address form back on, for the assistants it names.
+    const address = await bulkReissue(call(path, "POST", owner.key, { delivery: "get" }));
+    expect(address.participants.filter((seat) => seat.kind === "assistant")
+      .every((seat) => seat.delivery === "get" && !seat.header_only)).toBe(true);
+    expect(address.participants.filter((seat) => seat.kind === "human")
+      .every((seat) => seat.delivery === "header" && seat.header_only)).toBe(true);
+    const addressKey = address.participants.find((seat) => seat.name === "키링")!.key;
+    expect((await call(`/r/${first.room_id}/messages?k=${addressKey}`)).status).toBe(200);
+  });
+
+  it("answers with an even reissue when nothing is left to rotate", async () => {
+    const owner = await ok(signup());
+    await room(owner.key);
+    expect(await bulkReissue(call("/api/me/participants/reissue-all", "POST", owner.key)))
+      .toMatchObject({ reissued_count: 0, participants: [] });
   });
 });
 
@@ -1050,6 +1150,9 @@ describe("security review repairs", () => {
     const revoke = await call("/api/me/participants/revoke-all", "POST", s.key);
     expect(revoke.headers.get("retry-after")).toBe("55");
     expect(await revoke.json()).toMatchObject({ error: "rate_limited", retry_after: 55 });
+    const reissue = await call("/api/me/participants/reissue-all", "POST", s.key);
+    expect(reissue.headers.get("retry-after")).toBe("55");
+    expect(await reissue.json()).toMatchObject({ error: "rate_limited", retry_after: 55 });
     await db.prepare("UPDATE spaces SET request_minute_count=0 WHERE id=?").bind(s.space_id).run();
     expect((await del()).status).toBe(200);
     expect(await db.prepare("SELECT revoked FROM participants WHERE id=?").bind(active.participant_id).first("revoked")).toBe(1);

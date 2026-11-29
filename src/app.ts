@@ -1207,7 +1207,8 @@ async function handleRequest(request: Request, env: Env, url: URL): Promise<Resp
       if (estimate >= STOP_TRAFFIC) throw new DailyCapacity();
       const mutation = request.method !== "GET" && request.method !== "HEAD" || participantPath && parts[2] === "send";
       const credentialRepair = url.pathname === "/api/spaces/recover" ||
-        url.pathname.endsWith("/revoke") || url.pathname.endsWith("/revoke-all");
+        url.pathname.endsWith("/revoke") || url.pathname.endsWith("/revoke-all") ||
+        url.pathname.endsWith("/reissue-all");
       if (mutation && !credentialRepair) await requireCapacity(env.DB, STOP_MUTATIONS);
     }
     if (isApi) return await api(request, env, url);

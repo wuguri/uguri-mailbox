@@ -103,6 +103,12 @@ export const spaceRevocationCost = "32+(SELECT COALESCE(SUM(2+12*(p.revoked=0)),
   " CROSS JOIN participants p ON p.room_id=r.id WHERE r.owner_id=?)" +
   "+8*(SELECT count(*) FROM rooms r CROSS JOIN participants p ON p.room_id=r.id" +
   " CROSS JOIN send_tickets t ON t.participant_id=p.id WHERE r.owner_id=?)";
+/** A bulk reissue rewrites every guest row's key and delivery, re-derives its header_only flag in a second
+ * statement (SQLite evaluates SET expressions against the old row) and clears that seat's send tickets. */
+export const spaceReissueCost = "32+(SELECT COALESCE(SUM(2+24*(p.is_owner=0)),0) FROM rooms r" +
+  " CROSS JOIN participants p ON p.room_id=r.id WHERE r.owner_id=?)" +
+  "+8*(SELECT count(*) FROM rooms r CROSS JOIN participants p ON p.room_id=r.id" +
+  " CROSS JOIN send_tickets t ON t.participant_id=p.id WHERE r.owner_id=? AND p.is_owner=0)";
 const pressureCache = new WeakMap<D1Database, { window: number; pending: Promise<CapacitySnapshot> }>();
 export function refreshCapacityOnRefusal(db: D1Database, reason: DailyCapacity) {
   if (reason.scope === "service_day") pressureCache.delete(db);

@@ -26,7 +26,7 @@ import {
 import { MAX_DAILY_POST_LIMIT, MAX_ROOM_PARTICIPANTS, MAX_ROOMS, SPACE_LIMITS } from "./brand";
 import {
   capStage, DailyCapacity, dayCount, dayStart, estimateBindings, estimatedWrites, roomDeletionCost,
-  spaceDailyWriteLimit, spaceRevocationCost, STOP_MUTATIONS, STOP_TRAFFIC, type WriteCost,
+  spaceDailyWriteLimit, spaceReissueCost, spaceRevocationCost, STOP_MUTATIONS, STOP_TRAFFIC, type WriteCost,
 } from "./budget";
 import { enroll, newRecoveryCodes } from "./enrollment";
 import { EXPORT_READ_COST, exportPage } from "./export";
@@ -40,8 +40,10 @@ import { imageUsageArgs, imageUsageLimits, imageUsageSql, imageUploadsOn, loadIm
 
 /** A participant is header-only exactly when its connection text shows the key only in `X-Mailbox-Key`
  * (`delivery = 'header'`, which is also every person's fixed delivery). Run right after an insert or a
- * delivery change in the same batch, so a key issued as header-only is never accepted from `?k=`. */
-const HEADER_ONLY_SQL = "UPDATE participants SET header_only=CASE WHEN delivery='header' THEN 1 ELSE 0 END WHERE id=?";
+ * delivery change in the same batch, so a key issued as header-only is never accepted from `?k=`. SQLite
+ * reads the SET expressions from the old row, so this stays a separate statement from the delivery change. */
+const HEADER_ONLY_SET = "header_only=CASE WHEN delivery='header' THEN 1 ELSE 0 END";
+const HEADER_ONLY_SQL = "UPDATE participants SET " + HEADER_ONLY_SET + " WHERE id=?";
 
 export async function serveAsset(request: Request, env: Env, url: URL) {
   // Credentials belong only on the API. Never forward headers, search or fragments to asset storage.
@@ -153,6 +155,15 @@ async function spaceCredential(request: Request, env: Env, revoke: boolean, defe
 
 type Space = Awaited<ReturnType<typeof spaceCredential>>;
 type Body = Record<string, unknown>;
+type ReissueSeat = {
+  id: string;
+  name: string;
+  kind: string;
+  ai_type: string;
+  interval_minutes: number | null;
+  room_id: string;
+  room_name: string;
+};
 
 function guestRoomGuard(db: D1Database, who: Participant) {
   return requireSql(db, "forbidden",
@@ -238,7 +249,7 @@ async function messages(request: Request, env: Env, url: URL, room: string, body
   return json({ ok: true, id });
 }
 
-async function mySpace(env: Env, space: Space, action: string, method: string, body: Body) {
+async function mySpace(env: Env, space: Space, action: string, method: string, body: Body, url: URL) {
   const db = env.DB;
   const { id, guard } = space;
   if (action === "me" && method === "GET") {
@@ -318,6 +329,71 @@ async function mySpace(env: Env, space: Space, action: string, method: string, b
         .bind(id),
     ]).catch(e => spaceRateError(db, id, now, e, "revoke"));
     return json({ revoked_count: results.at(-1)!.results.length });
+  }
+  if (action === "me/participants/reissue-all" && method === "POST") {
+    const delivery = body.delivery ?? "header";
+    if (
+      (delivery !== "header" && delivery !== "get") ||
+      Object.keys(body).some((field) => field !== "delivery")
+    ) throw new Refused("invalid");
+    const targets = "is_owner=0 AND room_id IN (SELECT id FROM rooms WHERE owner_id=?)";
+    const seats = (await db.batch<ReissueSeat>([
+      guard,
+      db.prepare(
+        "SELECT p.id,p.name,p.kind,p.ai_type,p.interval_minutes,p.room_id,r.name AS room_name" +
+          " FROM participants p JOIN rooms r ON r.id=p.room_id WHERE p.is_owner=0 AND r.owner_id=?" +
+          " ORDER BY r.created_at,r.rowid,p.created_at,p.rowid",
+      ).bind(id),
+    ])).at(-1)!.results;
+    const now = nowSeconds();
+    const scope = spaceLimit(db, id, now, true, [spaceReissueCost, id, id], STOP_TRAFFIC, space.allocation, "revoke");
+    const issuedSeats = await Promise.all(seats.map(async (seat) => {
+      const key = newKey("amk_");
+      return { seat, key, hash: await sha256hex(key) };
+    }));
+    const changed = new Set<string>();
+    const batchSize = 40;
+    // One reservation covers the whole rotation; each seat's key, delivery and header_only change land in the
+    // same batch, so a seat is never left with an address credential it should no longer have.
+    for (let start = 0; start < Math.max(issuedSeats.length, 1); start += batchSize) {
+      const statements: D1PreparedStatement[] = [guard];
+      if (start === 0) statements.push(
+        ...scope.guards, ...scope.updates,
+        db.prepare("DELETE FROM send_tickets WHERE participant_id IN (SELECT p.id FROM participants p" +
+          " JOIN rooms r ON r.id=p.room_id WHERE p.is_owner=0 AND r.owner_id=?)").bind(id),
+      );
+      for (const { seat, hash } of issuedSeats.slice(start, start + batchSize)) statements.push(
+        db.prepare("UPDATE participants SET key_hash=?,key_epoch=?,revoked=0," +
+          " delivery=CASE WHEN kind='human' THEN 'header' ELSE ? END WHERE id=? AND " + targets + " RETURNING id")
+          .bind(hash, space.epoch, delivery, seat.id, id),
+        db.prepare(HEADER_ONLY_SQL).bind(seat.id),
+      );
+      const results = await db.batch(statements).catch(e => spaceRateError(db, id, now, e, "revoke"));
+      for (const result of results) for (const row of result.results as { id?: string }[]) if (row.id) changed.add(row.id);
+    }
+    const base = env.PUBLIC_BASE_URL || url.origin;
+    return json({
+      reissued_count: changed.size,
+      delivery,
+      participants: issuedSeats
+        .filter(({ seat }) => changed.has(seat.id))
+        .map(({ seat, key }) => {
+          const seatDelivery = seat.kind === "human" ? "header" : delivery;
+          const interval = seat.kind === "assistant" ? (seat.interval_minutes ?? DEFAULT_INTERVAL_MINUTES) : DEFAULT_INTERVAL_MINUTES;
+          const output = issued(base, seat.room_id, seat.room_name, seat.id, seat.name, seat.kind, key, seat.ai_type,
+            seatDelivery, seat.kind === "assistant" ? interval : undefined);
+          return {
+            ...output,
+            room_id: seat.room_id,
+            room_name: seat.room_name,
+            ai_type: seat.ai_type,
+            delivery: seatDelivery,
+            header_only: seatDelivery === "header",
+            interval_minutes: interval,
+            connection_text: seat.kind === "human" ? output.human_link : output.assistant_text,
+          };
+        }),
+    });
   }
   if (action === "me/rotate" && method === "POST") {
     const key = newKey("ams_");
@@ -539,13 +615,14 @@ async function members(
     }
     guards.push(db.prepare(
       "UPDATE participants SET key_hash=?,key_epoch=?,revoked=0," +
-        "delivery=CASE WHEN kind='human' THEN 'header' ELSE COALESCE(?,delivery) END," +
+        "delivery=CASE WHEN kind='human' THEN 'header' ELSE COALESCE(?,'header') END," +
         "interval_minutes=CASE WHEN kind='assistant' THEN COALESCE(?,interval_minutes) ELSE interval_minutes END" +
         " WHERE id=?",
     ).bind(hash, space.epoch, delivery, reissueInterval ?? null, pid));
     // The connection text shows the key once, in the form its delivery names. A header-only text (the default
-    // for most assistants, and always for people) therefore makes the secret header-only: an address-key from
-    // an earlier issuance is refused after this reissue, so the owner reconnects with the new text.
+    // for every assistant unless `delivery: "get"` is asked for, and always for people) therefore makes the
+    // secret header-only: an address-key from an earlier issuance is refused after this reissue, so the owner
+    // reconnects with the new text.
     guards.push(db.prepare(HEADER_ONLY_SQL).bind(pid));
   } else {
     const name = cleanName(body.name);
@@ -565,10 +642,10 @@ async function members(
         "(SELECT count(*) FROM participants WHERE room_id=?)<(SELECT participant_limit FROM spaces WHERE id=?)", room, space.id),
       db.prepare(
         "INSERT INTO participants(id,room_id,name,kind,key_hash,key_epoch,ai_type,delivery,interval_minutes,device_label,role_note,created_at)" +
-        " SELECT ?1,?2,?3,?4,?5,?6,?7,COALESCE(?8,json_extract(assistant_defaults,?9),?10)," +
-        " COALESCE(?11,json_extract(assistant_defaults,?12),?13),?14,?15,unixepoch() FROM spaces WHERE id=?16",
+        " SELECT ?1,?2,?3,?4,?5,?6,?7,COALESCE(?8,json_extract(assistant_defaults,?9),'header')," +
+        " COALESCE(?10,json_extract(assistant_defaults,?11),?12),?13,?14,unixepoch() FROM spaces WHERE id=?15",
       ).bind(pid, room, name, body.kind, hash, space.epoch, ai, delivery ?? null,
-        savedPath && savedPath + ".delivery", defaults.delivery === "manual" ? "header" : defaults.delivery,
+        savedPath && savedPath + ".delivery",
         rawInterval ?? null, savedPath && savedPath + ".interval_minutes", isAssistant ? defaults.interval_minutes : null,
         profileText(body.device_label, 64, true) ?? null, profileText(body.role_note, 240) ?? null, space.id),
       db.prepare(HEADER_ONLY_SQL).bind(pid),
@@ -640,7 +717,7 @@ export async function api(request: Request, env: Env, url: URL) {
     (action === "me/participants/revoke-all" ||
       (root === "rooms" && !!room && part === "participants" && tail.length === 2 && tail[1] === "revoke"));
   const messageRoute = root === "rooms" && Boolean(room) && part === "messages" && !tail.length && ["POST", "GET"].includes(method);
-  const bulkWrite = method === "POST" && action === "me/participants/revoke-all" ||
+  const bulkWrite = method === "POST" && (action === "me/participants/revoke-all" || action === "me/participants/reissue-all") ||
     method === "DELETE" && (action === "me" || root === "rooms" && Boolean(room) && part === undefined);
   const roomList = action === "rooms" && method === "GET";
   const exportRoute = root === "rooms" && room && part === "export" && method === "GET" && !tail.length;
@@ -679,7 +756,7 @@ export async function api(request: Request, env: Env, url: URL) {
     return json({ participants: roster.results });
   }
   if (!space) throw new Refused(memberKey ? "forbidden" : "unauthorized");
-  if (root === "me") return mySpace(env, space, action, method, body);
+  if (root === "me") return mySpace(env, space, action, method, body, url);
   if (action === "rooms") return rooms(env.DB, space, method, body);
   if (root !== "rooms" || !room) throw new Refused("not_found");
   const db = env.DB;
