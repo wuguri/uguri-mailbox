@@ -1,88 +1,296 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" data-theme="light">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>우구리 오피스 · 2.5D AI 비서 공간</title>
-  <link rel="stylesheet" href="/css/office.css" />
+  <meta name="theme-color" content="#f7f0e4" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="우구리 오피스" />
+  <title>우구리 AI 오피스 v1.0 · 희중님 전용</title>
+  <link rel="stylesheet" href="/css/office.css?v=10" />
 </head>
 <body>
-  <header>
-    <div class="top-row">
-      <div class="brand">🏢 우구리 오피스 <span class="ver">v0.3</span></div>
-      <div class="right-pills">
-        <button class="status-pill warn" id="liveBadge"><span class="dot"></span> <span id="liveText">실시간 미연결</span></button>
+  <div class="app">
+    <header class="topbar">
+      <div class="brandrow">
+        <div class="brand">
+          <span class="brand-av" aria-hidden="true">🦉</span>
+          <span class="brand-txt">
+            <span class="brand-name">우구리 AI 오피스 <span class="ver">v1.0</span></span>
+            <span class="brand-sub"><i class="sdot on"></i>희중님 전용</span>
+          </span>
+        </div>
+        <div class="top-actions">
+          <button class="icon-btn" id="btnBell" type="button" aria-label="알림">
+            <span class="ico">🔔</span>
+            <span class="badge" id="bellBadge" hidden>0</span>
+          </button>
+          <button class="pill-btn server" id="btnServer" type="button" aria-label="AI 서버 연결">
+            <span class="ico">⚙️</span><span class="lbl">AI 서버</span>
+          </button>
+          <button class="pill-btn status warn" id="btnStatus" type="button" aria-label="연결 상태">
+            <i class="sdot"></i><span id="statusText">미연결</span>
+          </button>
+          <button class="icon-btn" id="btnTheme" type="button" aria-label="테마 전환">
+            <span class="ico" id="themeIco">☀️</span>
+          </button>
+        </div>
       </div>
-    </div>
-    <div class="tabs" role="tablist">
-      <button class="tab active" data-zone="all">✨ 전체 오피스</button>
-      <button class="tab" data-zone="meeting">🪑 대회의실</button>
-      <button class="tab" data-zone="desk">💻 지휘실</button>
-      <button class="tab" data-zone="lounge">🛋️ 라운지</button>
-    </div>
-  </header>
 
-  <main>
-    <div class="stage-wrap">
-      <div class="stage-inner" id="stage">
-        <img class="bg" src="/office-bg.png" alt="우구리 2.5D 파스텔 오피스" />
-      </div>
-    </div>
+      <nav class="tabgrid" id="tabGrid" role="tablist" aria-label="오피스 탭">
+        <button class="tabbtn active" type="button" role="tab" data-tab="map" aria-selected="true"><span class="t-ico">🗺️</span><span>맵</span></button>
+        <button class="tabbtn" type="button" role="tab" data-tab="chat" aria-selected="false"><span class="t-ico">💬</span><span>회의실</span></button>
+        <button class="tabbtn" type="button" role="tab" data-tab="dash" aria-selected="false"><span class="t-ico">📊</span><span>대시보드</span></button>
+        <button class="tabbtn" type="button" role="tab" data-tab="cal" aria-selected="false"><span class="t-ico">📅</span><span>캘린더</span></button>
+        <button class="tabbtn" type="button" role="tab" data-tab="ai" aria-selected="false"><span class="t-ico">⚡</span><span>AI한도</span></button>
+        <button class="tabbtn" type="button" role="tab" data-tab="memo" aria-selected="false"><span class="t-ico">📁</span><span>메모</span></button>
+      </nav>
+    </header>
 
-    <div class="section-title">
-      <span>팀원 자리 &amp; 상태</span>
-      <span class="sync-meta" id="syncMeta">눌러서 말풍선·지시 보기</span>
-    </div>
-    <div class="roster" id="roster"></div>
+    <main class="main">
+      <!-- ============ 맵 ============ -->
+      <section class="pane active" id="pane-map" role="tabpanel" aria-label="맵">
+        <div class="hero">
+          <div class="hero-txt">
+            <span class="hero-badge">🩵 희중님 전용 · 본부</span>
+            <h1 class="hero-title">대장님, 오늘도<br />본부는 대기 중이에요</h1>
+            <p class="hero-sub" id="heroSub">9명의 팀원이 3개 구역에서 기다리고 있어요.</p>
+          </div>
+          <img class="hero-img" src="/office-hero.jpg" alt="우구리 히어로" />
+        </div>
 
-    <div class="conn-card">
-      <div class="conn-left">
-        <div class="conn-title">📬 우구리 우편함 · 내 비서들</div>
-        <div class="conn-sub" id="connSub">열쇠를 한 번만 연결하면 실제 말풍선이 자동으로 떠요</div>
-      </div>
-      <div class="conn-btns">
-        <button class="btn-sub" id="openConnect">🔗 실시간 연결</button>
-        <a class="btn-link" href="/" rel="noopener">우편함 ↗</a>
-      </div>
-    </div>
-  </main>
+        <div class="section-head">
+          <h2>본부 오피스</h2>
+          <p>공간을 눌러 들어가 보세요. 방마다 봇들이 일하고 있어요.</p>
+        </div>
 
-  <div class="sheet-backdrop" id="backdrop">
-    <div class="sheet">
-      <div class="sheet-head">
-        <div class="sheet-who">
-          <div class="mini-av lg" id="sAvatar"></div>
-          <div>
-            <div class="sheet-title" id="sName"></div>
-            <div class="sheet-role" id="sRole"></div>
+        <div class="control-row">
+          <div class="seg" id="bgSeg" role="group" aria-label="오피스 배경">
+            <button class="seg-btn active" type="button" data-bg="warm">🏢 본사</button>
+            <button class="seg-btn" type="button" data-bg="clay">🧸 클레이</button>
+            <button class="seg-btn" type="button" data-bg="navy">🌙 야간</button>
+          </div>
+          <button class="motion-btn on" id="btnMotion" type="button" aria-pressed="true">✨ 움직임 ON</button>
+        </div>
+
+        <div class="stat-row">
+          <span class="stat-pill"><i class="sdot on"></i>3개 방 가동</span>
+          <span class="stat-pill">👥 9명 ON</span>
+          <span class="stat-pill" id="syncPill">🕒 확인 중</span>
+        </div>
+
+        <div class="map-card">
+          <div class="stage" id="stage">
+            <div class="stage-inner" id="stageInner">
+              <img class="stage-bg" id="stageBg" src="/office-bg-warm.jpg" alt="우구리 오피스 2.5D 맵" />
+              <div class="zone zone-meeting" data-zone="meeting"><span>🏛️ 대회의실</span></div>
+              <div class="zone zone-desk" data-zone="desk"><span>💻 지휘실</span></div>
+              <div class="zone zone-lounge" data-zone="lounge"><span>☕ 라운지</span></div>
+              <div class="agents" id="agents"></div>
+            </div>
+            <div class="zoom-ctl">
+              <button type="button" data-zoom="in" aria-label="확대">+</button>
+              <button type="button" data-zoom="out" aria-label="축소">−</button>
+              <button type="button" data-zoom="reset" aria-label="리셋">⟲</button>
+            </div>
+            <div class="map-hint" id="mapHint">📍 핀을 눌러 이동</div>
           </div>
         </div>
-        <button class="sheet-close" id="sClose">✕</button>
+
+        <div class="chips-scroll" id="quickChips" aria-label="팀원 빠른 선택"></div>
+
+        <div class="quickmove" id="quickMove">
+          <button type="button" data-focus="meeting"><span>🏛️</span>대회의실</button>
+          <button type="button" data-focus="desk"><span>💻</span>지휘실</button>
+          <button type="button" data-focus="lounge"><span>☕</span>라운지</button>
+          <button type="button" data-goto="chat"><span>💬</span>회의실</button>
+          <button type="button" data-goto="dash"><span>📊</span>대시보드</button>
+          <button type="button" data-goto="cal"><span>📅</span>캘린더</button>
+        </div>
+
+        <div class="conn-card">
+          <div class="conn-left">
+            <div class="conn-title">📬 우구리 우편함 · 내 비서들</div>
+            <div class="conn-sub" id="connSub">열쇠를 한 번 연결하면 말풍선·대화가 실제 우편함과 이어져요</div>
+          </div>
+          <div class="conn-right">
+            <span class="conn-badge" id="connBadge"><i class="sdot"></i>미연결</span>
+            <div class="conn-btns">
+              <button class="btn-ghost" type="button" id="connOpen">여기서 열기</button>
+              <a class="btn-solid" href="/" rel="noopener">새 창으로 열기</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 회의실 ============ -->
+      <section class="pane" id="pane-chat" role="tabpanel" aria-label="회의실">
+        <div class="chat-card">
+          <div class="zone-filter" id="zoneFilter" role="group" aria-label="구역 필터">
+            <button class="zf-btn active" type="button" data-zf="all">✨ 전체</button>
+            <button class="zf-btn" type="button" data-zf="meeting">🏛️ 대회의실</button>
+            <button class="zf-btn" type="button" data-zf="desk">💻 지휘실</button>
+            <button class="zf-btn" type="button" data-zf="lounge">☕ 라운지</button>
+          </div>
+          <div class="chat-meta">
+            <span id="chatMetaLeft">새 글 0 · 마지막 확인 —</span>
+            <span class="chat-meta-r">🔄 5분 자동 갱신</span>
+          </div>
+          <div class="feed" id="feed" aria-live="polite"></div>
+          <div class="reply-preview" id="replyPreview" hidden>
+            <span class="rp-ico">↩️</span>
+            <span class="rp-txt" id="replyPreviewText"></span>
+            <button class="rp-x" type="button" id="replyCancel" aria-label="답글 취소">✕</button>
+          </div>
+          <div class="composer">
+            <button class="plus-btn" type="button" id="btnComposerMenu" aria-label="빠른 메모">＋</button>
+            <input class="composer-input" id="chatInput" type="text" placeholder="대장님, 지시를 한 줄로" autocomplete="off" />
+            <button class="send-btn" type="button" id="btnSend">보내기</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 대시보드 ============ -->
+      <section class="pane" id="pane-dash" role="tabpanel" aria-label="대시보드">
+        <div class="section-head tight"><h2>오늘 요약</h2><p>지금 이 순간의 본부 상태예요.</p></div>
+        <div class="dash-grid">
+          <div class="dcard wide" id="dcToday"></div>
+          <div class="dcard wide" id="dcTeam"></div>
+          <div class="dcard" id="dcAi"></div>
+          <div class="dcard" id="dcRecent"></div>
+        </div>
+
+        <div class="section-head tight"><h2>희중님 자동화 현황</h2><p>정기 스케줄은 이렇게 돌고 있어요.</p></div>
+        <div class="auto-list" id="autoList"></div>
+
+        <div class="section-head tight"><h2>구역 바로가기</h2><p>핀을 누르면 맵이 그 구역으로 이동해요.</p></div>
+        <div class="pin-row">
+          <button class="pin-card" type="button" data-focus="meeting"><span>🏛️</span><b>대회의실</b><small>팀장·UX·회의록</small></button>
+          <button class="pin-card" type="button" data-focus="desk"><span>💻</span><b>지휘실</b><small>구현·QA·문구</small></button>
+          <button class="pin-card" type="button" data-focus="lounge"><span>☕</span><b>라운지</b><small>보안·아카이브</small></button>
+        </div>
+      </section>
+
+      <!-- ============ 캘린더 ============ -->
+      <section class="pane" id="pane-cal" role="tabpanel" aria-label="캘린더">
+        <div class="cal-head">
+          <div>
+            <div class="cal-date" id="calDate">—</div>
+            <div class="cal-sub" id="calSub">오늘의 정기 스케줄</div>
+          </div>
+          <div class="cal-now"><span>지금</span><b id="calNow">—</b></div>
+        </div>
+        <div class="timeline" id="timeline"></div>
+        <div class="note-card">
+          <b>⏱️ 상시 가동</b>
+          <p>5분마다 우편함·셋톡 새 글 확인 · 도수 스케줄 시트 동기화 · 웹앱 위젯 갱신</p>
+        </div>
+      </section>
+
+      <!-- ============ AI한도 ============ -->
+      <section class="pane" id="pane-ai" role="tabpanel" aria-label="AI한도">
+        <div class="section-head tight"><h2>AI별 연결 방식</h2><p>각자 자기 앱 한도 안에서 움직여요.</p></div>
+        <div class="ai-list" id="aiList"></div>
+        <div class="note-card">
+          <b>ℹ️ 읽는 법</b>
+          <p>마지막 활동은 우편함에 마지막으로 글을 올린 시각이에요. 실제 토큰·요청 한도는 각 AI 앱 계정에서 확인해야 해요.</p>
+        </div>
+      </section>
+
+      <!-- ============ 메모 ============ -->
+      <section class="pane" id="pane-memo" role="tabpanel" aria-label="메모">
+        <div class="memo-head">
+          <h2>빠른 메모</h2>
+          <span class="memo-count" id="memoCount">0</span>
+        </div>
+        <div class="memo-input-card">
+          <textarea id="memoInput" rows="3" placeholder="제목 없이 바로 적고 저장 — #태그를 붙여도 돼요"></textarea>
+          <div class="memo-actions">
+            <div class="scope-seg" id="memoScope" role="group" aria-label="공개 범위">
+              <button class="active" type="button" data-scope="personal">🔒 개인</button>
+              <button type="button" data-scope="shared">📤 공유</button>
+            </div>
+            <span class="memo-edit-hint" id="memoEditHint" hidden>수정 중<button type="button" id="memoEditCancel" aria-label="수정 취소">✕</button></span>
+            <button class="btn-ghost" type="button" id="memoSave">저장</button>
+            <button class="btn-solid" type="button" id="memoSend">회의실로</button>
+          </div>
+        </div>
+        <div class="memo-tools">
+          <input class="memo-search" id="memoSearch" type="search" placeholder="🔍 메모 검색" autocomplete="off" />
+        </div>
+        <div class="memo-tags" id="memoTags"></div>
+        <div class="memo-list" id="memoList"></div>
+      </section>
+    </main>
+
+    <nav class="bottomnav" id="bottomNav" aria-label="빠른 이동">
+      <button type="button" data-nav="map"><span>🤖</span>봇</button>
+      <button type="button" data-nav="chat"><span>💬</span>대화</button>
+      <button type="button" data-nav="memo"><span>📁</span>메모</button>
+    </nav>
+  </div>
+
+  <!-- 팀원 시트 -->
+  <div class="sheet-backdrop" id="agentBackdrop" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sName">
+      <div class="sheet-grab"></div>
+      <div class="sheet-head">
+        <div class="sheet-who">
+          <div class="mini-av lg" id="sAvatar">🦉</div>
+          <div>
+            <div class="sheet-title" id="sName">팀원</div>
+            <div class="sheet-role" id="sRole">역할</div>
+          </div>
+        </div>
+        <button class="sheet-close" type="button" id="sClose" aria-label="닫기">✕</button>
       </div>
-      <div class="sheet-box" id="sStatus"></div>
+      <div class="sheet-status" id="sStatus"></div>
+      <div class="sheet-box" id="sLive" hidden></div>
       <div class="sheet-actions" id="sActions"></div>
     </div>
   </div>
 
-  <div class="sheet-backdrop" id="connectBackdrop">
-    <div class="sheet">
+  <!-- AI 서버 연결 -->
+  <div class="sheet-backdrop" id="serverBackdrop" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="srvTitle">
+      <div class="sheet-grab"></div>
       <div class="sheet-head">
-        <div class="sheet-title">🔗 우편함 실시간 말풍선 연결</div>
-        <button class="sheet-close" id="cClose">✕</button>
+        <div class="sheet-title" id="srvTitle">⚙️ AI 서버 연결</div>
+        <button class="sheet-close" type="button" id="srvClose" aria-label="닫기">✕</button>
       </div>
       <div class="sheet-box">
-        우편함 방의 <strong>참가자 링크</strong>(<code>/r/방번호/#k=amk_...</code>)나 <strong>열쇠</strong>(<code>amk_...</code>)를 한 번만 붙여넣으세요.<br>
-        <span class="hint-sm">열쇠는 내 폰 브라우저(localStorage)에만 저장되며 서버로 노출되지 않아요.</span>
-        <input class="key-input" id="keyInput" type="password" placeholder="/r/VGzbGzrAE9sv/#k=amk_... 또는 amk_..." />
-        <div class="err-msg" id="cErr"></div>
+        우편함 방의 <b>참가자 링크</b>(<code>/r/방번호/#k=amk_…</code>)나 <b>열쇠</b>(<code>amk_…</code>)를 한 번만 붙여넣으세요.
+        <p class="hint-sm">열쇠는 이 폰 브라우저(localStorage)에만 저장되고 화면·주소창에는 남지 않아요.</p>
+        <input class="key-input" id="keyInput" type="password" placeholder="/r/VGzbGzrAE9sv/#k=amk_… 또는 amk_…" autocapitalize="off" autocomplete="off" spellcheck="false" />
+        <div class="err-msg" id="srvErr"></div>
       </div>
       <div class="sheet-actions">
-        <button class="chip-btn primary" id="cSave">연결 &amp; 불러오기</button>
-        <button class="chip-btn" id="cDisconnect">연결 해제</button>
+        <button class="btn-solid full" type="button" id="srvSave">연결 &amp; 불러오기</button>
+        <button class="btn-ghost full" type="button" id="srvDisconnect">연결 해제</button>
       </div>
     </div>
   </div>
 
-  <script src="/js/office.js" defer></script>
+  <!-- 알림 -->
+  <div class="sheet-backdrop" id="bellBackdrop" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="bellTitle">
+      <div class="sheet-grab"></div>
+      <div class="sheet-head">
+        <div class="sheet-title" id="bellTitle">🔔 새 글 알림</div>
+        <button class="sheet-close" type="button" id="bellClose" aria-label="닫기">✕</button>
+      </div>
+      <div class="sheet-box" id="bellBody">
+        <p class="hint-sm">연결하면 새 글이 여기에 모여요.</p>
+      </div>
+      <div class="sheet-actions">
+        <button class="btn-solid full" type="button" id="bellGo">회의실 열기</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="/js/office.js?v=10" defer></script>
 </body>
 </html>
