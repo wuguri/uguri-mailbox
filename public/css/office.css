@@ -864,3 +864,100 @@ body.no-motion *, body.no-motion *::before, body.no-motion *::after { animation:
 }
 .photo-dialog img { display: block; width: 100%; height: auto; max-height: 70dvh; object-fit: contain; border-radius: 12px; }
 .photo-dialog .photo-cap { margin: 8px 2px 2px; font-size: 11.5px; font-weight: 700; color: var(--ink-soft); line-height: 1.5; }
+
+/* ---------- 팀원 추가·삭제 (v22) ---------- */
+.team-tools { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 0 0 7px; }
+.team-tool {
+  border: 1px solid var(--line); background: var(--card-soft); color: var(--ink-soft);
+  border-radius: 999px; padding: 4px 10px; font-size: 10.5px; font-weight: 800; line-height: 1.35;
+}
+.team-tool.add {
+  background: var(--brown-soft); color: var(--brown-deep);
+  border-color: color-mix(in srgb, var(--brown) 24%, transparent);
+}
+.team-tool.on { background: var(--brown); border-color: var(--brown); color: #fff8ec; }
+[data-theme="dark"] .team-tool.on { background: var(--brown-soft-2); border-color: var(--brown); color: var(--brown-deep); }
+.team-tool.reset {
+  margin-left: auto; background: transparent; color: #c2543d;
+  border-color: color-mix(in srgb, #c2543d 38%, transparent);
+}
+.team-row.edit {
+  background: color-mix(in srgb, var(--brown-soft) 38%, transparent);
+  border-radius: 10px; padding: 4px 5px; border-bottom-color: transparent;
+}
+.team-row.edit .team-time { display: none; }
+.team-del {
+  flex: 0 0 auto; margin-left: auto; width: 24px; height: 24px; border-radius: 50%;
+  border: 1px solid color-mix(in srgb, #c2543d 42%, transparent);
+  background: color-mix(in srgb, #c2543d 9%, var(--card)); color: #c2543d;
+  font-size: 11px; font-weight: 900; line-height: 1; display: grid; place-items: center;
+}
+.team-del:active { transform: scale(0.92); }
+.map-empty {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3;
+  background: color-mix(in srgb, var(--card) 94%, transparent); border: 1px dashed var(--line);
+  border-radius: 14px; padding: 10px 14px; font-size: 11px; font-weight: 800;
+  color: var(--muted); text-align: center; max-width: 78%;
+}
+
+/* AI 추가 시트 */
+.add-preview {
+  display: flex; align-items: center; gap: 9px; margin-bottom: 11px;
+  background: var(--card-soft); border: 1px solid var(--line); border-radius: 14px; padding: 9px 11px;
+}
+.add-av {
+  width: 32px; height: 32px; flex: 0 0 32px; border-radius: 50%;
+  display: grid; place-items: center; color: #fff; font-size: 15px;
+}
+.add-preview-txt { min-width: 0; }
+.add-preview-txt > div:first-child { font-size: 13px; font-weight: 800; color: var(--ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.add-preview-meta { font-size: 10.5px; font-weight: 700; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.add-form { display: grid; gap: 10px; margin-bottom: 12px; }
+.fld { display: grid; gap: 5px; }
+.fld > span { font-size: 11px; font-weight: 800; color: var(--ink-soft); }
+.fld > span b { color: #c2543d; }
+.fld input[type="text"] {
+  width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--card); font-size: 12.5px; font-weight: 700; color: var(--ink); outline: none;
+  font-family: inherit;
+}
+.fld input[type="text"]:focus { border-color: color-mix(in srgb, var(--brown) 48%, transparent); }
+.fld input[type="text"]::placeholder { color: var(--muted); font-weight: 600; }
+.pick-row { display: flex; flex-wrap: wrap; gap: 5px; }
+.emoji-btn {
+  width: 34px; height: 34px; border-radius: 11px; border: 1px solid var(--line);
+  background: var(--card); font-size: 16px; line-height: 1; display: grid; place-items: center;
+}
+.emoji-btn.sel {
+  border-color: var(--brown); background: var(--brown-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brown) 45%, transparent);
+}
+.color-btn {
+  width: 26px; height: 26px; border-radius: 50%; border: 0;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+}
+.color-btn.sel { outline: 2px solid var(--brown); outline-offset: 2px; }
+.pick-seg {
+  display: flex; flex-wrap: wrap; gap: 3px; padding: 3px;
+  border-radius: 14px; background: var(--card-soft); border: 1px solid var(--line);
+}
+.pick-seg button {
+  flex: 1 1 auto; border: 0; background: transparent; border-radius: 11px;
+  padding: 6px 9px; font-size: 10.5px; font-weight: 800; color: var(--muted); white-space: nowrap;
+}
+.pick-seg button.active { background: var(--card); color: var(--brown-deep); box-shadow: var(--shadow-sm); }
+
+/* 되돌리기 토스트 */
+.toast.with-action {
+  display: inline-flex; align-items: center; gap: 9px;
+  padding: 7px 9px 7px 14px; border-radius: 16px; text-align: left;
+}
+.toast-msg { min-width: 0; }
+.toast-act {
+  flex: 0 0 auto; border: 0; border-radius: 999px; padding: 5px 10px;
+  background: rgba(255, 247, 232, 0.18); color: #ffe9c9; font-size: 11px; font-weight: 800; white-space: nowrap;
+}
+@media (min-width: 620px) {
+  .team-name { width: 64px; flex-basis: 64px; }
+  .team-tool { font-size: 11px; }
+}

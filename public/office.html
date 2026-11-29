@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="우구리 오피스" />
   <title>우구리 AI 오피스 v1.0 · 희중님 전용</title>
-  <link rel="stylesheet" href="/css/office.css?v=21" />
+  <link rel="stylesheet" href="/css/office.css?v=22" />
 </head>
 <body>
   <div class="app">
@@ -55,7 +55,7 @@
           <div class="hero-txt">
             <span class="hero-badge">🩵 희중님 전용 · 본부</span>
             <h1 class="hero-title">대장님, 오늘도<br />본부는 대기 중이에요</h1>
-            <p class="hero-sub" id="heroSub">9명의 팀원이 3개 구역에서 기다리고 있어요.</p>
+            <p class="hero-sub" id="heroSub">팀원이 3개 구역에서 기다리고 있어요.</p>
           </div>
           <img class="hero-img" src="/office-hero.jpg" alt="우구리 히어로" />
         </div>
@@ -76,7 +76,7 @@
 
         <div class="stat-row">
           <span class="stat-pill"><i class="sdot on"></i>3개 방 가동</span>
-          <span class="stat-pill">👥 9명 ON</span>
+          <span class="stat-pill" id="statTeam">👥 0명 ON</span>
           <span class="stat-pill" id="syncPill">🕒 확인 중</span>
         </div>
 
@@ -366,8 +366,69 @@
     </div>
   </div>
 
+  <!-- AI 팀원 추가 (v22) -->
+  <div class="sheet-backdrop" id="addBackdrop" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="addTitle">
+      <div class="sheet-grab"></div>
+      <div class="sheet-head">
+        <div class="sheet-title" id="addTitle">＋ AI 팀원 추가</div>
+        <button class="sheet-close" type="button" id="addClose" aria-label="닫기">✕</button>
+      </div>
+      <div class="add-preview">
+        <div class="add-av" id="addPreviewAv">🤖</div>
+        <div class="add-preview-txt">
+          <div id="addPreviewName">새 팀원</div>
+          <div class="add-preview-meta" id="addPreviewMeta">역할 미정 · 대회의실</div>
+        </div>
+      </div>
+      <div class="add-form">
+        <label class="fld">
+          <span>이름 <b>*</b></span>
+          <input id="addName" type="text" maxlength="12" placeholder="예: 하루" autocomplete="off" />
+        </label>
+        <label class="fld">
+          <span>역할 · 담당</span>
+          <input id="addRole" type="text" maxlength="24" placeholder="예: 일정 · 캘린더 정리" autocomplete="off" />
+        </label>
+        <div class="fld">
+          <span>아이콘</span>
+          <div class="pick-row" id="addEmojiPresets" role="group" aria-label="아이콘 프리셋"></div>
+          <input id="addEmoji" type="text" maxlength="8" placeholder="직접 입력 (이모지 1개)" autocomplete="off" />
+        </div>
+        <div class="fld">
+          <span>색상</span>
+          <div class="pick-row" id="addColors" role="group" aria-label="색상 선택"></div>
+        </div>
+        <div class="fld">
+          <span>자리</span>
+          <div class="pick-seg" id="addZone" role="group" aria-label="자리 구역">
+            <button class="active" type="button" data-zone="meeting">🏛️ 대회의실</button>
+            <button type="button" data-zone="desk">💻 지휘실</button>
+            <button type="button" data-zone="lounge">☕ 라운지</button>
+          </div>
+        </div>
+        <div class="fld">
+          <span>연결 방식</span>
+          <div class="pick-seg" id="addMode" role="group" aria-label="연결 방식">
+            <button class="active" type="button" data-mode="online">🟢 자동 연결</button>
+            <button type="button" data-mode="relay">🟠 답 옮기기</button>
+            <button type="button" data-mode="idle">⚪ 자리 대기</button>
+          </div>
+        </div>
+        <label class="fld">
+          <span>우편함 이름 (선택)</span>
+          <input id="addAlias" type="text" maxlength="16" placeholder="우편함 참가자 이름 · 멘션 매칭" autocomplete="off" />
+        </label>
+        <div class="err-msg" id="addErr"></div>
+      </div>
+      <div class="sheet-actions">
+        <button class="btn-solid full" type="button" id="addSave">팀원 추가</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast" hidden></div>
 
-  <script src="/js/office.js?v=21" defer></script>
+  <script src="/js/office.js?v=22" defer></script>
 </body>
 </html>

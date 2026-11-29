@@ -11,12 +11,13 @@
     room: "uguri_office_room_name_v1",
     cache: "uguri_office_cache_v1",
     memos: "uguri_office_memos_v1",
-    sync: "uguri_office_sync_v1"
+    sync: "uguri_office_sync_v1",
+    agents: "uguri_office_agents_v1"
   };
   var DEFAULT_ROOM = "VGzbGzrAE9sv";
   var SYNC_MS = 5 * 60 * 1000;
 
-  var AGENTS = [
+  var DEFAULT_AGENTS = [
     { id: "uguri", name: "우구리", aliases: ["우구리", "피클"], emoji: "🦉", color: "#8a5722", zone: "meeting", x: 47, y: 22,
       role: "팀장 · 메인 비서", mbti: "INTJ", mode: "online", method: "피클 5분 브릿지", idle: "본부 대기 중",
       detail: "유리 대회의실 머리 자리에서 오피스와 우편함 전체를 총괄해요.", presets: ["본부 대기 중이에요", "지시 기다리는 중", "전체 취합 중이에요"] },
@@ -45,6 +46,9 @@
       role: "분류 · 아카이브", mbti: "ISTJ", mode: "idle", method: "자리 대기", idle: "정리 중",
       detail: "라운지 소파에서 자료 분류와 아카이브를 맡아요.", presets: ["정리 중이에요", "미분류함 비우는 중", "집중 모드"] }
   ];
+
+  /* 화면에 보이는 팀원 목록 — 기본 팀에서 지운 AI를 빼고, 내가 추가한 AI를 더한 결과 (v22) */
+  var AGENTS = [];
 
   var ZONES = { all: [0.5, 0.5], meeting: [0.5, 0.28], desk: [0.52, 0.64], lounge: [0.19, 0.45] };
   var BG_SRC = { warm: "/office-bg-warm.jpg", clay: "/office-bg-clay.jpg", navy: "/office-bg.png" };
@@ -78,6 +82,7 @@
     imgBusy: false,
     callSel: {},
     relayFor: null,
+    teamEdit: false,
     error: ""
   };
 
@@ -176,12 +181,201 @@
     return null;
   }
   var toastTimer = null;
-  function toast(msg) {
+  function toast(msg, opts) {
     var t = $("toast");
-    t.textContent = msg;
+    var action = opts && opts.action ? opts.action : "";
+    t.replaceChildren();
+    t.classList.toggle("with-action", !!action);
+    if (action) {
+      t.appendChild(el("span", "toast-msg", msg));
+      var btn = el("button", "toast-act", action);
+      btn.type = "button";
+      btn.addEventListener("click", function () {
+        clearTimeout(toastTimer);
+        t.hidden = true;
+        if (typeof opts.onAction === "function") opts.onAction();
+      });
+      t.appendChild(btn);
+    } else {
+      t.textContent = msg;
+    }
     t.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.hidden = true; }, 2200);
+    toastTimer = setTimeout(function () { t.hidden = true; }, opts && opts.ms ? opts.ms : 2200);
+  }
+
+  /* ---------- 팀원 목록: 추가·삭제 (v22) ---------- */
+  var EMOJI_PRESETS = ["🤖", "🧠", "📅", "🔒", "📊", "✍️", "🎨", "🧭", "📮", "⏳", "🍀", "🐣"];
+  var COLOR_PRESETS = ["#8a5722", "#4f7fbf", "#b56a8c", "#2f8f74", "#c97a34", "#9b7bc4", "#5b6472", "#c2543d"];
+  var SLOT_PRESETS = {
+    meeting: [[47, 22], [39, 34], [56, 36], [31, 27], [64, 26], [33, 44], [60, 44], [47, 33], [70, 37], [26, 35]],
+    desk: [[63, 52], [45, 60], [33, 68], [57, 66], [70, 58], [40, 51], [52, 70], [30, 56], [70, 68], [25, 64]],
+    lounge: [[16, 42], [21, 57], [15, 70], [28, 48], [30, 66], [11, 52], [24, 38]]
+  };
+  var MODE_META = {
+    online: { method: "우편함 폴링", idle: "대기 중", presets: ["대기 중이에요", "부르면 바로 답해요", "일하는 중이에요"] },
+    relay: { method: "답 옮기기(수동)", idle: "호출 대기 중", presets: ["호출 대기 중", "답 옮기기 준비 완료"] },
+    idle: { method: "자리 대기", idle: "자리 지키는 중", presets: ["자리 지키는 중", "구상 중이에요", "잠깐 충전 중"] }
+  };
+  var addDraft = { emoji: "🤖", color: COLOR_PRESETS[1], zone: "meeting", mode: "online" };
+
+  function cleanText(v, max) {
+    var t = String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+    return t.length > max ? t.slice(0, max) : t;
+  }
+  function firstGrapheme(v) {
+    var t = String(v == null ? "" : v).trim();
+    if (!t) return "";
+    try {
+      if (window.Intl && Intl.Segmenter) {
+        var seg = new Intl.Segmenter("ko", { granularity: "grapheme" });
+        var it = seg.segment(t)[Symbol.iterator]().next();
+        if (it && it.value && it.value.segment) return it.value.segment;
+      }
+    } catch (e) { /* fall through */ }
+    var m = t.match(/^(?:\uD83C[\uDF00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|[^\uD800-\uDFFF])[\uFE0F\u200D\u20E3]*/);
+    if (m && m[0]) return m[0];
+    return t.slice(0, 2);
+  }
+  function agentPrefs() {
+    var raw = readLS(LS.agents, "");
+    if (!raw) return { removed: [], custom: [] };
+    try {
+      var o = JSON.parse(raw);
+      return {
+        removed: Array.isArray(o.removed) ? o.removed.filter(function (x) { return typeof x === "string"; }) : [],
+        custom: Array.isArray(o.custom) ? o.custom : []
+      };
+    } catch (e) { return { removed: [], custom: [] }; }
+  }
+  function saveAgentPrefs(prefs) {
+    writeLS(LS.agents, JSON.stringify({ removed: prefs.removed || [], custom: prefs.custom || [] }));
+  }
+  function normalizeCustom(raw, idx) {
+    if (!raw || typeof raw !== "object") return null;
+    var name = cleanText(raw.name, 12);
+    if (!name) return null;
+    var id = cleanText(raw.id, 32).replace(/[^0-9A-Za-z_-]/g, "");
+    if (!id) id = "my_" + idx;
+    var zone = SLOT_PRESETS[raw.zone] ? raw.zone : "meeting";
+    var mode = MODE_META[raw.mode] ? raw.mode : "online";
+    var emoji = firstGrapheme(raw.emoji) || "🤖";
+    var color = /^#[0-9a-fA-F]{6}$/.test(String(raw.color || "")) ? String(raw.color) : COLOR_PRESETS[idx % COLOR_PRESETS.length];
+    var aliases = [name];
+    var alias = cleanText(raw.alias, 16);
+    if (alias && aliases.indexOf(alias) === -1) aliases.push(alias);
+    var role = cleanText(raw.role, 24) || "새 팀원";
+    var x = Number(raw.x), y = Number(raw.y);
+    if (!isFinite(x) || x < 4 || x > 96) x = null;
+    if (!isFinite(y) || y < 4 || y > 96) y = null;
+    var home = SLOT_PRESETS[zone][0];
+    return {
+      id: id, name: name, aliases: aliases, emoji: emoji, color: color,
+      zone: zone, x: x == null ? home[0] : x, y: y == null ? home[1] : y,
+      role: role, mbti: "", mode: mode, method: MODE_META[mode].method, idle: MODE_META[mode].idle,
+      detail: role + " 담당으로 새로 들어온 팀원이에요.",
+      presets: MODE_META[mode].presets.slice(), custom: true
+    };
+  }
+  function buildAgentList() {
+    var prefs = agentPrefs();
+    var list = DEFAULT_AGENTS.filter(function (a) { return prefs.removed.indexOf(a.id) === -1; });
+    var seen = {};
+    list.forEach(function (a) { seen[a.id] = true; });
+    prefs.custom.forEach(function (raw, i) {
+      var a = normalizeCustom(raw, i);
+      if (!a || seen[a.id]) return;
+      seen[a.id] = true;
+      list.push(a);
+    });
+    return list;
+  }
+  function slotFor(zone) {
+    var slots = SLOT_PRESETS[zone] || SLOT_PRESETS.meeting;
+    for (var i = 0; i < slots.length; i++) {
+      var s = slots[i], free = true;
+      for (var j = 0; j < AGENTS.length; j++) {
+        if (AGENTS[j].zone !== zone) continue;
+        if (Math.abs(AGENTS[j].x - s[0]) < 7 && Math.abs(AGENTS[j].y - s[1]) < 7) { free = false; break; }
+      }
+      if (free) return s.slice();
+    }
+    var base = slots[AGENTS.length % slots.length];
+    return [
+      Math.min(92, Math.max(8, base[0] + ((AGENTS.length % 3) - 1) * 5)),
+      Math.min(88, Math.max(12, base[1] + ((AGENTS.length % 4) - 1) * 4))
+    ];
+  }
+  function applyAgentChange() {
+    AGENTS = buildAgentList();
+    var keep = null;
+    if (state.selected) AGENTS.forEach(function (a) { if (a.id === state.selected.id) keep = a; });
+    state.selected = keep;
+    var sel = {};
+    AGENTS.forEach(function (a) { if (state.callSel[a.id]) sel[a.id] = true; });
+    state.callSel = sel;
+    var relayOk = false;
+    AGENTS.forEach(function (a) { if (state.relayFor === a.id) relayOk = true; });
+    if (!relayOk) state.relayFor = null;
+    renderAgents();
+    renderDashboard();
+    renderAiList();
+    renderHeroSub();
+    renderStatTeam();
+    renderCallSheet();
+    renderRelayChips();
+  }
+  function removeAgentById(id) {
+    var idx = -1;
+    for (var i = 0; i < AGENTS.length; i++) if (AGENTS[i].id === id) idx = i;
+    if (idx === -1) return null;
+    var gone = AGENTS[idx];
+    var prefs = agentPrefs();
+    var snap = { agent: gone, custom: !!gone.custom, customIndex: -1 };
+    if (gone.custom) {
+      var next = [];
+      prefs.custom.forEach(function (c) {
+        if (String(c.id) === gone.id) { snap.customIndex = next.length; return; }
+        next.push(c);
+      });
+      prefs.custom = next;
+      if (snap.customIndex === -1) snap.customIndex = prefs.custom.length;
+    } else if (prefs.removed.indexOf(gone.id) === -1) {
+      prefs.removed.push(gone.id);
+    }
+    saveAgentPrefs(prefs);
+    applyAgentChange();
+    return snap;
+  }
+  function restoreAgentSnap(snap) {
+    if (!snap || !snap.agent) return;
+    var prefs = agentPrefs();
+    if (snap.custom) {
+      var at = Math.max(0, Math.min(snap.customIndex, prefs.custom.length));
+      prefs.custom.splice(at, 0, snap.agent);
+    } else {
+      prefs.removed = prefs.removed.filter(function (x) { return x !== snap.agent.id; });
+    }
+    saveAgentPrefs(prefs);
+    applyAgentChange();
+  }
+  function resetTeam() {
+    saveAgentPrefs({ removed: [], custom: [] });
+    applyAgentChange();
+  }
+  function removeAgentFlow(a) {
+    var snap = removeAgentById(a.id);
+    if (!snap) return;
+    closeSheet("agentBackdrop");
+    var verb = a.custom ? "지웠어요" : "목록에서 뺐어요";
+    toast(a.name + " " + verb, {
+      action: "되돌리기",
+      ms: 6000,
+      onAction: function () {
+        restoreAgentSnap(snap);
+        toast(a.name + " 님을 다시 불러왔어요");
+      }
+    });
   }
 
   /* ---------- theme ---------- */
@@ -924,19 +1118,32 @@
 
   function renderHeroSub() {
     var node = $("heroSub");
+    var n = AGENTS.length;
     if (state.conn && state.messages.length) {
       var fresh = state.messages.filter(function (m) { return nowSec() - m.created_at < 3600; }).length;
-      node.textContent = "9명의 팀원 · 새 소식 " + fresh + "건 · 5분마다 우편함 확인";
+      node.textContent = n + "명의 팀원 · 새 소식 " + fresh + "건 · 5분마다 우편함 확인";
     } else if (state.conn) {
       node.textContent = "연결됐어요. 아직 새 글이 없습니다.";
+    } else if (!n) {
+      node.textContent = "아직 팀원이 없어요. 대시보드에서 AI를 추가해 보세요.";
     } else {
-      node.textContent = "9명의 팀원이 3개 구역에서 기다리고 있어요.";
+      node.textContent = n + "명의 팀원이 3개 구역에서 기다리고 있어요.";
     }
+  }
+
+  function renderStatTeam() {
+    var pill = $("statTeam");
+    if (pill) pill.textContent = "👥 " + AGENTS.length + "명 ON";
   }
 
   function renderAgents() {
     var wrap = $("agents");
     wrap.replaceChildren();
+    if (!AGENTS.length) {
+      wrap.appendChild(el("div", "map-empty", "아직 팀원이 없어요 · 대시보드에서 ＋ AI 추가"));
+      renderChips();
+      return;
+    }
     var wide = window.matchMedia("(min-width: 620px)").matches;
     var inFocus = state.focus === "all" ? null : state.focus;
     var byRecent = AGENTS.slice().sort(function (a, b) {
@@ -1055,7 +1262,7 @@
     av.style.background = a.color;
     av.textContent = a.emoji;
     $("sName").textContent = a.name;
-    $("sRole").textContent = a.role + " · " + a.mbti + " · " + zoneName(a.zone);
+    $("sRole").textContent = a.role + (a.mbti ? " · " + a.mbti : "") + " · " + zoneName(a.zone);
 
     var status = $("sStatus");
     status.replaceChildren();
@@ -1139,6 +1346,114 @@
 
   function zoneName(z) {
     return z === "meeting" ? "대회의실" : z === "desk" ? "지휘실" : z === "lounge" ? "라운지" : "전체";
+  }
+
+  /* ---------- AI 추가 시트 (v22) ---------- */
+  function syncPickSeg(id, attr, value) {
+    var box = $(id);
+    if (!box) return;
+    var btns = box.querySelectorAll("[" + attr + "]");
+    for (var i = 0; i < btns.length; i++) {
+      var on = btns[i].getAttribute(attr) === value;
+      btns[i].classList.toggle("active", on);
+      btns[i].setAttribute("aria-pressed", on ? "true" : "false");
+    }
+  }
+
+  function updateAddPreview() {
+    var av = $("addPreviewAv");
+    if (!av) return;
+    av.style.background = addDraft.color;
+    av.textContent = firstGrapheme($("addEmoji").value) || addDraft.emoji;
+    $("addPreviewName").textContent = cleanText($("addName").value, 12) || "새 팀원";
+    var role = cleanText($("addRole").value, 24);
+    $("addPreviewMeta").textContent = (role || "역할 미정") + " · " + zoneName(addDraft.zone);
+  }
+
+  function renderAddPickers() {
+    var ep = $("addEmojiPresets");
+    ep.replaceChildren();
+    var typed = $("addEmoji").value;
+    var current = firstGrapheme(typed) || addDraft.emoji;
+    EMOJI_PRESETS.forEach(function (e) {
+      var b = el("button", "emoji-btn" + (!typed && current === e ? " sel" : ""), e);
+      b.type = "button";
+      b.setAttribute("aria-pressed", !typed && current === e ? "true" : "false");
+      b.addEventListener("click", function () {
+        addDraft.emoji = e;
+        $("addEmoji").value = "";
+        renderAddPickers();
+      });
+      ep.appendChild(b);
+    });
+    var cp = $("addColors");
+    cp.replaceChildren();
+    COLOR_PRESETS.forEach(function (c) {
+      var b = el("button", "color-btn" + (addDraft.color === c ? " sel" : ""));
+      b.type = "button";
+      b.style.background = c;
+      b.setAttribute("aria-label", "색상 " + c);
+      b.setAttribute("aria-pressed", addDraft.color === c ? "true" : "false");
+      b.addEventListener("click", function () {
+        addDraft.color = c;
+        renderAddPickers();
+      });
+      cp.appendChild(b);
+    });
+    syncPickSeg("addZone", "data-zone", addDraft.zone);
+    syncPickSeg("addMode", "data-mode", addDraft.mode);
+    updateAddPreview();
+  }
+
+  function openAddAgent() {
+    var zone = state.chatZone && state.chatZone !== "all" ? state.chatZone : "meeting";
+    addDraft = { emoji: "🤖", color: COLOR_PRESETS[AGENTS.length % COLOR_PRESETS.length], zone: zone, mode: "online" };
+    $("addName").value = "";
+    $("addRole").value = "";
+    $("addEmoji").value = "";
+    $("addAlias").value = "";
+    $("addErr").textContent = "";
+    $("addErr").classList.remove("show");
+    renderAddPickers();
+    openSheet("addBackdrop");
+    setTimeout(function () { try { $("addName").focus(); } catch (e) { /* noop */ } }, 160);
+  }
+
+  function saveAddAgent() {
+    var err = $("addErr");
+    var name = cleanText($("addName").value, 12);
+    if (!name) {
+      err.textContent = "이름을 적어 주세요.";
+      err.classList.add("show");
+      $("addName").focus();
+      return;
+    }
+    var dup = false;
+    AGENTS.forEach(function (a) { if (a.name === name) dup = true; });
+    if (dup) {
+      err.textContent = "같은 이름의 팀원이 이미 있어요.";
+      err.classList.add("show");
+      return;
+    }
+    err.classList.remove("show");
+    var slot = slotFor(addDraft.zone);
+    var prefs = agentPrefs();
+    prefs.custom.push({
+      id: "my_" + Date.now().toString(36),
+      name: name,
+      alias: cleanText($("addAlias").value, 16),
+      role: cleanText($("addRole").value, 24),
+      emoji: firstGrapheme($("addEmoji").value) || addDraft.emoji,
+      color: addDraft.color,
+      zone: addDraft.zone,
+      mode: addDraft.mode,
+      x: slot[0],
+      y: slot[1]
+    });
+    saveAgentPrefs(prefs);
+    applyAgentChange();
+    closeSheet("addBackdrop");
+    toast(name + " 님을 " + zoneName(addDraft.zone) + "에 들였어요");
   }
 
   /* ---------- chat ---------- */
@@ -1389,9 +1704,11 @@
     sum.appendChild(sumItem(String(pending), "진행 중"));
     today1.append(t1head, sum);
 
-    /* ② 팀원 상태 */
+    /* ② 팀원 상태 + AI 추가·삭제 */
     var team = $("dcTeam");
     team.replaceChildren();
+    var prefs = agentPrefs();
+    var trimmed = prefs.custom.length > 0 || prefs.removed.length > 0;
     var t2head = el("div", "dcard-title");
     t2head.appendChild(el("span", "", "👥 팀원 상태 · " + AGENTS.length + "명"));
     var t2more = el("button", "more", "AI한도 →");
@@ -1399,16 +1716,60 @@
     t2more.addEventListener("click", function () { setTab("ai"); });
     t2head.appendChild(t2more);
     team.appendChild(t2head);
+
+    var tools = el("div", "team-tools");
+    var addBtn = el("button", "team-tool add", "＋ AI 추가");
+    addBtn.type = "button";
+    addBtn.setAttribute("aria-haspopup", "dialog");
+    addBtn.addEventListener("click", openAddAgent);
+    tools.appendChild(addBtn);
+    var editBtn = el("button", "team-tool" + (state.teamEdit ? " on" : ""), state.teamEdit ? "✓ 편집 완료" : "✏️ 편집");
+    editBtn.type = "button";
+    editBtn.setAttribute("aria-pressed", state.teamEdit ? "true" : "false");
+    editBtn.addEventListener("click", function () {
+      state.teamEdit = !state.teamEdit;
+      renderDashboard();
+      if (state.teamEdit) toast("✕ 를 눌러 안 쓰는 AI를 뺄 수 있어요", { ms: 3000 });
+    });
+    tools.appendChild(editBtn);
+    if (state.teamEdit && trimmed) {
+      var resetBtn = el("button", "team-tool reset", "기본 " + DEFAULT_AGENTS.length + "명으로");
+      resetBtn.type = "button";
+      resetBtn.addEventListener("click", function () {
+        resetTeam();
+        toast("기본 팀 " + DEFAULT_AGENTS.length + "명으로 되돌렸어요");
+      });
+      tools.appendChild(resetBtn);
+    }
+    team.appendChild(tools);
+
+    if (!AGENTS.length) {
+      team.appendChild(el("div", "dash-empty", "아직 팀원이 없어요. ＋ AI 추가로 불러오세요."));
+    }
     AGENTS.forEach(function (a) {
       var live = liveOf(a);
-      var row = el("div", "team-row");
+      var row = el("div", "team-row" + (state.teamEdit ? " edit" : ""));
       var av = el("div", "team-av", a.emoji);
       av.style.background = a.color;
       var active = live && nowSec() - live.created_at < 3600;
       var label = active ? "활동 중 · " + shorten(live.text, 12) : (a.mode === "online" ? a.idle : "호출 대기 중");
       row.append(av, el("span", "team-name", a.name), el("span", "team-state" + (live && nowSec() - live.created_at < 3600 ? " on" : ""), label), el("span", "team-time", live ? timeAgo(live.created_at) : "—"));
+      if (state.teamEdit) {
+        var del = el("button", "team-del", "✕");
+        del.type = "button";
+        del.setAttribute("aria-label", a.name + " 삭제");
+        del.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          removeAgentFlow(a);
+        });
+        row.appendChild(del);
+      } else {
+        row.addEventListener("click", function () { openAgent(a); });
+      }
       team.appendChild(row);
     });
+
+    renderStatTeam();
 
     /* ③ AI 한도 요약 */
     var ai = $("dcAi");
@@ -1539,7 +1900,7 @@
       var main = el("div", "ai-main");
       var name = el("div", "ai-name");
       name.appendChild(document.createTextNode(a.name));
-      name.appendChild(el("span", "mbadge", a.mbti));
+      if (a.mbti) name.appendChild(el("span", "mbadge", a.mbti));
       main.appendChild(name);
       main.appendChild(el("div", "ai-method", a.method + " · " + a.role));
       var side = el("div", "ai-side");
@@ -1953,13 +2314,39 @@
     $("agentBackdrop").addEventListener("click", function (e) {
       if (e.target === this) { closeSheet("agentBackdrop"); state.selected = null; renderAgents(); }
     });
+
+    /* AI 추가 시트 (v22) */
+    $("addClose").addEventListener("click", function () { closeSheet("addBackdrop"); });
+    $("addBackdrop").addEventListener("click", function (e) { if (e.target === this) closeSheet("addBackdrop"); });
+    $("addSave").addEventListener("click", saveAddAgent);
+    $("addZone").addEventListener("click", function (e) {
+      var btn = e.target.closest("[data-zone]");
+      if (!btn) return;
+      addDraft.zone = btn.getAttribute("data-zone");
+      renderAddPickers();
+    });
+    $("addMode").addEventListener("click", function (e) {
+      var btn = e.target.closest("[data-mode]");
+      if (!btn) return;
+      addDraft.mode = btn.getAttribute("data-mode");
+      renderAddPickers();
+    });
+    ["addName", "addRole", "addEmoji"].forEach(function (id) {
+      $(id).addEventListener("input", function () {
+        if (id === "addEmoji") renderAddPickers();
+        else updateAddPreview();
+      });
+    });
+    $("addName").addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); saveAddAgent(); }
+    });
     $("bellClose").addEventListener("click", function () { closeSheet("bellBackdrop"); });
     $("bellBackdrop").addEventListener("click", function (e) { if (e.target === this) closeSheet("bellBackdrop"); });
     $("bellGo").addEventListener("click", function () { closeSheet("bellBackdrop"); setTab("chat"); });
 
     document.addEventListener("keydown", function (e) {
       if (e.key !== "Escape") return;
-      ["agentBackdrop", "serverBackdrop", "bellBackdrop", "menuBackdrop", "callBackdrop", "relayBackdrop"].forEach(function (id) {
+      ["agentBackdrop", "serverBackdrop", "bellBackdrop", "menuBackdrop", "callBackdrop", "relayBackdrop", "addBackdrop"].forEach(function (id) {
         if (!$(id).hidden) closeSheet(id);
       });
     });
@@ -1993,6 +2380,7 @@
   }
 
   function boot() {
+    AGENTS = buildAgentList();
     state.conn = readConn();
     state.roomName = readPref(LS.room, "");
     var cached = readCache();
@@ -2025,6 +2413,7 @@
     renderCalendar();
     renderAiList();
     renderHeroSub();
+    renderStatTeam();
     syncPill();
 
     if (state.conn) {
