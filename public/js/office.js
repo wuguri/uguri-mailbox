@@ -7,7 +7,7 @@
     theme: "uguri_office_theme_v1",
     bg: "uguri_office_bg_v1",
     motion: "uguri_office_motion_v1",
-    seen: "uguri_office_seen_v1",
+    seen: "uguri_office_last_seen_id_v1",
     memos: "uguri_office_memos_v1",
     sync: "uguri_office_sync_v1"
   };
@@ -64,6 +64,8 @@
     zoom: 1,
     focus: "all",
     seen: 0,
+    retryUntil: 0,
+    retryTimer: null,
     memos: [],
     memoQuery: "",
     memoTag: "all",
@@ -222,6 +224,7 @@
   function syncMailbox(opts) {
     opts = opts || {};
     if (!state.conn || state.loading) return Promise.resolve();
+    if (state.retryUntil && Date.now() < state.retryUntil) return Promise.resolve();
     state.loading = true;
     var first = state.messages.length === 0 || opts.full;
     var since = first ? 0 : state.next;
@@ -231,6 +234,12 @@
       cache: "no-store",
       credentials: "omit"
     }).then(function (res) {
+      if (res.status === 429) {
+        var ra = Number(res.headers.get("Retry-After")) || 30;
+        state.retryUntil = Date.now() + ra * 1000;
+        scheduleRetry(ra);
+        throw new Error("잠시 후 다시 (" + ra + "초)");
+      }
       if (!res.ok) throw new Error("HTTP " + res.status);
       return res.json();
     }).then(function (data) {
@@ -239,6 +248,7 @@
       state.meName = (data.me && data.me.name) || state.meName;
       mergeMessages(data.messages, first);
       if (typeof data.next === "number" && data.next > state.next) state.next = data.next;
+      state.retryUntil = 0;
       if (!state.seen && state.messages.length) {
         state.seen = state.messages[state.messages.length - 1].id;
         writeLS(LS.seen, String(state.seen));
@@ -256,11 +266,20 @@
       renderHeroSub();
     }).catch(function (err) {
       state.error = String(err && err.message || err);
-      $("statusText").textContent = "확인 필요";
+      $("statusText").textContent = state.retryUntil ? "잠시 대기" : "확인 필요";
       $("btnStatus").classList.add("warn");
-      $("connSub").textContent = "연결 실패 (" + state.error + ") · 열쇠를 다시 확인해 주세요";
+      $("connSub").textContent = "연결 확인 필요 (" + state.error + ") · 마지막 성공 " + (state.lastSync ? clockOf(state.lastSync) : "없음");
       syncPill();
     }).then(function () { state.loading = false; });
+  }
+
+  function scheduleRetry(sec) {
+    if (state.retryTimer) clearTimeout(state.retryTimer);
+    state.retryTimer = setTimeout(function () {
+      state.retryTimer = null;
+      state.retryUntil = 0;
+      syncMailbox();
+    }, Math.min(180, Math.max(5, sec)) * 1000);
   }
 
   var localIds = {};
@@ -285,6 +304,11 @@
       body: JSON.stringify(payload)
     }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
+        if (res.status === 429) {
+          var ra = Number(data.retry_after) || Number(res.headers.get("Retry-After")) || 30;
+          state.retryUntil = Date.now() + ra * 1000;
+          throw new Error("잠시 후 다시 (" + ra + "초)");
+        }
         if (!res.ok) throw new Error(data.message || data.error || ("HTTP " + res.status));
         return data;
       });
@@ -303,6 +327,9 @@
       renderFeed();
       renderAgents();
       renderBadges();
+      var sbtn = $("btnSend");
+      sbtn.textContent = "보냄 ✓";
+      setTimeout(function () { sbtn.textContent = "보내기"; }, 1300);
       toast("회의실에 보냈어요");
       return true;
     }).catch(function (err) {
@@ -861,6 +888,7 @@
       row.addEventListener("click", function () { openAgent(a); });
       wrap.appendChild(row);
     });
+    $("aiChecked").textContent = state.lastSync ? "· 우편함 확인 " + clockOf(state.lastSync) : "· 우편함 미확인";
   }
 
   /* ---------- memo ---------- */

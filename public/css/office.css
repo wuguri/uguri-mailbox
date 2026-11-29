@@ -683,3 +683,4 @@ body.no-motion *, body.no-motion *::before, body.no-motion *::after { animation:
   .team-state { font-size: 10.5px; }
   .dash-grid { gap: 10px; }
 }
+.ai-checked { font-size: 10.5px; font-weight: 800; color: var(--mint-ink); }
