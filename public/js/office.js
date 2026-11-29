@@ -9,6 +9,7 @@
     motion: "uguri_office_motion_v1",
     seen: "uguri_office_last_seen_id_v1",
     room: "uguri_office_room_name_v1",
+    cache: "uguri_office_cache_v1",
     memos: "uguri_office_memos_v1",
     sync: "uguri_office_sync_v1"
   };
@@ -262,6 +263,7 @@
       }
       state.lastSync = nowSec();
       state.error = "";
+      cacheMessages();
       writeLS(LS.sync, String(state.lastSync));
       renderConn();
       renderAgents();
@@ -278,6 +280,26 @@
       $("connSub").textContent = "연결 확인 필요 (" + state.error + ") · 마지막 성공 " + (state.lastSync ? clockOf(state.lastSync) : "없음");
       syncPill();
     }).then(function () { state.loading = false; });
+  }
+
+  function cacheMessages() {
+    try {
+      var list = state.messages.slice(-60).map(function (m) {
+        return { id: m.id, sender: m.sender, text: m.text, created_at: m.created_at, reply_to: m.reply_to };
+      });
+      localStorage.setItem(LS.cache, JSON.stringify({ room: state.conn ? state.conn.room : "", at: nowSec(), messages: list }));
+    } catch (e) { /* quota */ }
+  }
+
+  function readCache() {
+    try {
+      var raw = localStorage.getItem(LS.cache);
+      if (!raw) return null;
+      var c = JSON.parse(raw);
+      if (!c || !Array.isArray(c.messages)) return null;
+      if (!state.conn || c.room !== state.conn.room) return null;
+      return c;
+    } catch (e) { return null; }
   }
 
   function scheduleRetry(sec) {
@@ -391,7 +413,7 @@
       var showBubble = false;
       if (state.selected && state.selected.id === a.id) showBubble = true;
       else if (live && a.id === topId) showBubble = true;
-      else if (live && wide && inFocus && a.zone === inFocus) showBubble = true;
+      else if (wide && inFocus && a.zone === inFocus) showBubble = true;
       if (showBubble) bubble.classList.add("show");
 
       var av = el("div", "av", a.emoji);
@@ -1338,6 +1360,14 @@
   function boot() {
     state.conn = readConn();
     state.roomName = readLS(LS.room, "");
+    var cached = readCache();
+    if (cached) {
+      state.messages = cached.messages;
+      var maxCached = 0;
+      cached.messages.forEach(function (m) { if (m.id > maxCached) maxCached = m.id; });
+      state.next = maxCached;
+      state.lastSync = cached.at || 0;
+    }
     state.seen = Number(readLS(LS.seen, "0")) || 0;
     state.bg = readLS(LS.bg, "warm");
     applyTheme(readLS(LS.theme, "light") === "dark" ? "dark" : "light");
