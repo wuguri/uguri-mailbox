@@ -2119,7 +2119,7 @@
     else st.off.splice(i, 1);
     saveAutoStore(st);
     renderDashboard();
-    toast("‘" + title + "’ " + (nowOn ? "을 껐어요" : "을 켰어요"));
+    toast("‘" + title + "’ " + (nowOn ? "껐어요" : "켰어요"));
   }
 
   function deleteAuto(a) {
@@ -2136,14 +2136,14 @@
     if (!custom && st.removed.indexOf(a.id) === -1) st.removed.push(a.id);
     saveAutoStore(st);
     renderDashboard();
-    toast("‘" + a.title + "’을 목록에서 뺐어요", {
+    toast("‘" + a.title + "’ 목록에서 뺐어요", {
       action: "되돌리기",
       ms: 6000,
       onAction: function () {
         if (prev) writeLS(LS.autos, prev);
         else { try { localStorage.removeItem(LS.autos); } catch (e) { /* ignore */ } }
         renderDashboard();
-        toast("‘" + a.title + "’을 되살렸어요");
+        toast("‘" + a.title + "’ 되살렸어요");
       }
     });
   }
@@ -2160,7 +2160,7 @@
     state.autoPreviewId = null;
     state.autoOwner = "all";
     renderDashboard();
-    toast("‘" + raw.title + "’을 자동화 목록에 등록했어요");
+    toast("‘" + raw.title + "’ 자동화 목록에 등록했어요");
   }
 
   /* ---------- 자동화 미리보기 시트 ---------- */
@@ -2287,7 +2287,7 @@
     closeSheet("autoAddBackdrop");
     state.autoOwner = "all";
     renderDashboard();
-    toast("‘" + title + "’을 자동화 목록에 등록했어요");
+    toast("‘" + title + "’ 자동화 목록에 등록했어요");
   }
 
   function autosToday() {
