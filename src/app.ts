@@ -32,6 +32,9 @@ export interface Env extends ImageSettings {
   SPACE_DAILY_WRITE_LIMIT?: string;
   TURNSTILE_SITEKEY?: string;
   TURNSTILE_SECRET?: string;
+  /** Required: the HMAC key that turns a caller's address into the rate-limit subject. When it is missing or
+   * blank the Worker fails closed (`source_hash_missing`, 503) instead of storing a plain SHA-256 of the IP,
+   * which a small address space would make reversible. */
   SOURCE_HASH_KEY?: string;
   /** Owner keys (a Worker secret), comma-separated. Each entry is `<sha256 hex>` (the default owner) or
    * `<owner-id>:<sha256 hex>`. The owner id, not the key, owns rooms, so a key can be rotated by replacing
@@ -67,6 +70,7 @@ const STATUS: Record<string, number> = {
   preview_refused: 403,
   admin_closed: 403,
   key_epoch_invalid: 503,
+  source_hash_missing: 503,
   rate_limited: 429,
   quota: 429,
   text_missing: 400,
@@ -115,6 +119,7 @@ const HINT: Record<string, string> = {
   since_invalid: "since는 0 이상의 글 번호여야 합니다.",
   key_conflict: "키는 한 곳에 한 번만 보내야 합니다.",
   key_epoch_invalid: "서버의 키 세대 설정(KEY_EPOCH)이 없거나 잘못됐습니다. 운영자가 고칠 때까지 키를 쓸 수 없습니다.",
+  source_hash_missing: "서버의 주소 해시 키(SOURCE_HASH_KEY)가 없습니다. 운영자가 설정할 때까지 요청을 받을 수 없습니다.",
   question_ambiguous: "받을 비서를 한 명으로 구분할 수 없습니다. 방에 표시된 정확한 이름을 사용하세요.",
 };
 
@@ -327,7 +332,12 @@ function keyFrom(request: Request, url: URL, bodyKey: unknown = null): string | 
   return found[0] ?? null;
 }
 
+/** Source address as a rate-limit subject. Always an HMAC under SOURCE_HASH_KEY: without one the address
+ * would be stored as a plain SHA-256 of a very small space (IPv4, /64), which is reversible by enumeration,
+ * so a missing or blank key is a configuration error and every request is refused instead (fail closed). */
 export async function sourceOf(request: Request, env: Env): Promise<string> {
+  const secret = env.SOURCE_HASH_KEY?.trim();
+  if (!secret) throw new Refused("source_hash_missing");
   let network = request.headers.get("cf-connecting-ip") ?? "unknown";
   if (network.includes(":")) {
     try {
@@ -340,10 +350,18 @@ export async function sourceOf(request: Request, env: Env): Promise<string> {
     } catch { network = "unknown"; }
   }
   const input = "src:" + network;
-  if (!env.SOURCE_HASH_KEY) return (await sha256hex(input)).slice(0,32);
-  const key = await crypto.subtle.importKey("raw",encoder.encode(env.SOURCE_HASH_KEY),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const key = await crypto.subtle.importKey("raw",encoder.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
   const tag = await crypto.subtle.sign("HMAC", key, encoder.encode(input));
   return Array.from(new Uint8Array(tag,0,16),byte => byte.toString(16).padStart(2,"0")).join("");
+}
+
+/** A header-only credential (issued with a header-only connection text) may present its key only in
+ * `X-Mailbox-Key`. A key that arrived in the query (`?k=`) or a JSON body (`k`) is refused with the same 403
+ * as `forbidden`, so an address that ends up in runtime logs, browser history or a Referer header is worthless.
+ * The refusal comes after authentication, so a working credential is never confused with a bad one. */
+function refuseAddressKey(who: Participant, url: URL, bodyKey: unknown = null) {
+  if (!who.header_only) return;
+  if (url.searchParams.has("k") || (typeof bodyKey === "string" && bodyKey !== "")) throw new Refused("forbidden");
 }
 
 // ---- participants ------------------------------------------------------------------------------------
@@ -358,6 +376,8 @@ export interface Participant extends SpaceReadUsage {
   room_owner: string;
   image_revision: number;
   delivery: string;
+  /** 1 = the key may arrive only in `X-Mailbox-Key`; a query (`?k=`) or body (`k`) key is refused with 403. */
+  header_only: number;
   name: string;
   kind: string;
   last_read_id: number;
@@ -403,7 +423,7 @@ export async function authenticate(
     throw new Refused("key_missing");
   }
   const who = await env.DB.prepare(
-    "SELECT p.id, p.room_id, r.name AS room_name,r.owner_id AS room_owner,r.image_revision,p.delivery,p.name, p.kind, p.last_read_id,p.scan_next_id,p.scan_next_rev," +
+    "SELECT p.id, p.room_id, r.name AS room_name,r.owner_id AS room_owner,r.image_revision,p.delivery,p.header_only,p.name, p.kind, p.last_read_id,p.scan_next_id,p.scan_next_rev," +
       " p.last_read_at,p.read_guard_at,p.cooldown_armed,p.read_minute,p.read_count,p.key_hash,p.key_epoch,p.ticket_generation," +
       " s.id AS space_id,s.request_day,s.request_count,s.request_write_estimate,s.request_minute,s.request_minute_count," +
       " CASE WHEN s.id IS NULL THEN 30 ELSE s.retention_days END AS retention_days,COALESCE(s.retention_rev,0) AS retention_rev" +
@@ -905,7 +925,7 @@ async function participantImage(request: Request, env: Env, url: URL, room: stri
   }
   if (messageId && request.method === "GET") {
     const who = await authenticate(env, request, room, keyFrom(request, url), "read", true);
-    if (url.searchParams.has("k") && who.space_id && who.delivery !== "get") throw new Refused("forbidden");
+    refuseAddressKey(who, url);
     await takeParticipantRead(env.DB, who.id, nowSeconds(), who.space_id,
       spaceDailyWriteLimit(env.SPACE_DAILY_WRITE_LIMIT), 3);
     const guards = [requireSql(env.DB, "forbidden", STILL_VALID + " AND " + EPOCH_NOT_LOWERED,
@@ -922,6 +942,7 @@ async function participantRoute(request: Request, env: Env, url: URL, roomId: st
   if (action === "read" && request.method === "GET") {
     try {
       const who = await authenticate(env, request, roomId, keyFrom(request, url), "read", true);
+      refuseAddressKey(who, url);
       const [messages, more, ticket, questions, turns, next] = await readWithTicket(env, who, sinceOf(url));
       return plain(renderRead(who, messages, more, ticket, questions, turns, next));
     } catch (e) {
@@ -933,6 +954,7 @@ async function participantRoute(request: Request, env: Env, url: URL, roomId: st
   if (action === "messages" && request.method === "GET") {
     try {
       const who = await authenticate(env, request, roomId, keyFrom(request, url), "read", true);
+      refuseAddressKey(who, url);
       const [messages, more, ticket, questions, turns, next] = await readWithTicket(env, who, sinceOf(url),
         !request.headers.has("x-mailbox-key"));
       return json({
@@ -965,6 +987,7 @@ async function participantRoute(request: Request, env: Env, url: URL, roomId: st
     try {
       if (q.has("image_base64") || q.has("image_type")) throw new Refused("image_unsupported");
       const who = await authenticate(env, request, roomId, keyFrom(request, url), "send");
+      refuseAddressKey(who, url);
       const id = await sendMessage(env, who, q.get("text"), q.get("reply_to"), q.get("c"), true);
       return plain(`ok: ${id}\n`);
     } catch (e) {
@@ -985,6 +1008,7 @@ async function participantRoute(request: Request, env: Env, url: URL, roomId: st
       const data = await readBody(request, canUpload ? imageJsonLimit(maximum) : MAX_BODY);
       const who = whoFromHeader ?? await authenticate(env, request, roomId, keyFrom(request, url, data.k), "send");
       if (header && data.k != null) throw new Refused("key_conflict");
+      refuseAddressKey(who, url, data.k);
       const image = Object.hasOwn(data, "image_base64") || Object.hasOwn(data, "image_type");
       if (image && (!header || !/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "")))
         throw new Refused("image_unsupported");
@@ -1195,6 +1219,9 @@ async function handleRequest(request: Request, env: Env, url: URL): Promise<Resp
         if (e instanceof Refused) return plain("config_error: KEY_EPOCH missing, invalid or lower than used\n", 503);
         throw e;
       }
+      // SOURCE_HASH_KEY is required: without it every rate-limit subject would be a reversible hash, so the
+      // Worker refuses all participant, admin and API requests (source_hash_missing). Say so here too.
+      if (!env.SOURCE_HASH_KEY?.trim()) return plain("config_error: SOURCE_HASH_KEY missing\n", 503);
       return plain("ok\n");
     }
     if (participantPath || imagePath) {

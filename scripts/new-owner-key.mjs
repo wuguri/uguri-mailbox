@@ -9,6 +9,8 @@ if (!out) {
   console.error("usage: node scripts/new-owner-key.mjs <new-file>");
   process.exit(2);
 }
+// 192 random bits (24 bytes), the only kind of value `OWNER_KEY_SHA256` should ever hold: never a human-chosen
+// phrase. Keep the 24 bytes if the prefix changes.
 const key = "amo_" + randomBytes(24).toString("base64url");
 let fd;
 try {

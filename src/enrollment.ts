@@ -55,7 +55,7 @@ async function verifyHuman(env: Env, url: URL, token: unknown) {
 }
 
 export async function enroll(request: Request, env: Env, url: URL, body: Record<string, unknown>, recover: boolean) {
-  if (!env.SOURCE_HASH_KEY?.trim()) throw new Refused("forbidden");
+  // sourceOf refuses a deployment without SOURCE_HASH_KEY (source_hash_missing, 503) before Siteverify is called.
   const source = await sourceOf(request, env);
   if (await exhausted(env, "auth_fail", source))
     throw new Refused("rate_limited", recover ? await authFailureDelay(env, source) : undefined);

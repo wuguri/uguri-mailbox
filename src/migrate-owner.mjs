@@ -11,6 +11,7 @@ async function migrate() {
     if (typeof raw !== "string" || !/^\d{1,9}$/.test(raw)) throw Error("invalid epoch");
     const epoch = Number(raw);
     const id = token(9);
+    // 192 random bits, same rule as newKey() and scripts/new-owner-key.mjs: never a human-chosen phrase.
     const key = "ams_" + token(24);
     const codes = Array.from({ length: 10 }, () => "amr_" + token(24));
     if (await db.prepare("SELECT 1 FROM spaces WHERE legacy_owner_id=?").bind(owner).first())

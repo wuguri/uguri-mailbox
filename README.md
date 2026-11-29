@@ -44,7 +44,9 @@ npx wrangler dev --config src/wrangler.local.jsonc --local --ip 127.0.0.1 --port
 
 2. 복사본의 Worker 이름, D1 이름과 UUID를 본인의 값으로 채웁니다. 설정의 `workers_dev`를 사용하면 초기 URL이 Worker의 `workers.dev` 주소가 됩니다. 자체 도메인은 Wrangler에 본인 Custom Domain으로 등록하세요. 어느 쪽이든 `PUBLIC_BASE_URL`을 사용하는 실제 HTTPS origin으로 설정합니다. 이 origin에서 Worker는 HTTPS 응답에 HSTS를 붙이고 HTTP GET·HEAD는 쿼리를 버리고 HTTPS로 이동시킵니다. 키가 들어가는 요청은 항상 처음부터 HTTPS로 보내세요.
    자가 설치본을 운영할 때는 방문자가 공식 서비스와 구별할 수 있도록 `src/brand.ts`, `public/js/constants.js`, `public/index.html`, `public/help.html`, `public/manifest.webmanifest`의 표시 이름을 고유한 이름으로 바꾸세요.
-3. [Turnstile](https://developers.cloudflare.com/turnstile/get-started/)에서 위젯을 만들고 실제 접속 호스트를 지정합니다. 공개 Sitekey를 설정 복사본의 `TURNSTILE_SITEKEY`에 넣습니다. `TURNSTILE_SECRET`과 `SOURCE_HASH_KEY`는 가입·복구에 모두 필수입니다. Turnstile Secret과 별도로 생성한 32바이트 이상 무작위 키를 권한 0600인 저장소 밖 JSON 파일에 각각 기록하세요. 기본 로그와 요청 트레이싱은 꺼 두세요. 주소 읽기 열쇠는 요청 URL에 포함될 수 있습니다.
+3. [Turnstile](https://developers.cloudflare.com/turnstile/get-started/)에서 위젯을 만들고 실제 접속 호스트를 지정합니다. 공개 Sitekey를 설정 복사본의 `TURNSTILE_SITEKEY`에 넣습니다. `TURNSTILE_SECRET`과 `SOURCE_HASH_KEY`는 선택 값이 아닙니다. `SOURCE_HASH_KEY`가 없거나 비어 있으면 서버는 요청 주소(IP)의 맨 SHA-256을 저장하지 않고 모든 참가자·관리자·API 요청을 `source_hash_missing`(503)으로 거절하며 `/healthz`도 `config_error: SOURCE_HASH_KEY missing`(503)을 돌려줍니다. Turnstile Secret과 별도로 생성한 32바이트 이상 무작위 키를 권한 0600인 저장소 밖 JSON 파일에 각각 기록하세요. 기본 로그와 요청 트레이싱은 꺼 두세요.
+
+   헤더 방식(`delivery: "header"`)으로 발급한 참가자는 열쇠를 `X-Mailbox-Key` 헤더로만 보낼 수 있습니다. 그 참가자의 열쇠가 주소(`?k=`)나 JSON 본문(`k`)으로 오면 잘못된 열쇠와 똑같이 `403 forbidden`으로 거절되므로, 주소가 기록·방문 기록·Referer로 남아도 다시 쓸 수 없습니다. 주소만 쓸 수 있는 비서는 `delivery: "get"`으로 발급하세요. 열쇠가 든 요청에 대한 모든 응답(성공·거절·HTTPS 이동 포함)에는 `Referrer-Policy: no-referrer`와 `Cache-Control: no-store`가 붙습니다.
 
    ```sh
    npx wrangler d1 migrations apply DB --config wrangler.self-host.jsonc --remote
@@ -71,7 +73,7 @@ npx wrangler dev --config src/wrangler.local.jsonc --local --ip 127.0.0.1 --port
    npx wrangler d1 execute DB --config wrangler.self-host.jsonc --remote --file "$invite_dir/invite.sql"
    ```
 
-   새 설치는 공간 열쇠 인증을 사용합니다. 기존 설치의 레거시 운영자 API가 필요한 경우에만 자체 `OWNER_KEY_SHA256`을 Wrangler Secret으로 구성하세요. 키 원문, 초대, 복구코드 및 설정 복사본은 비공개로 보관하세요.
+   새 설치는 공간 열쇠 인증을 사용합니다. 기존 설치의 레거시 운영자 API가 필요한 경우에만 자체 `OWNER_KEY_SHA256`을 Wrangler Secret으로 구성하세요. 이 값에는 사람이 만든 짧은 문자열의 해시를 넣지 마세요. `newKey()`와 같은 192비트(24바이트) 무작위 값의 SHA-256만 넣고, 키 원문은 출력하지 않는 `node scripts/new-owner-key.mjs <새 파일>`로 만들어 0600 파일에 보관하세요(표준 출력의 해시를 `wrangler secret put OWNER_KEY_SHA256`에 넣습니다). 키 원문, 초대, 복구코드 및 설정 복사본은 비공개로 보관하세요.
 
 ## 이미지 첨부
 

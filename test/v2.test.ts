@@ -124,15 +124,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("blocks enrollment and recovery before Siteverify when the source hash key is unavailable", async () => {
+it("refuses enrollment and recovery as a configuration error before Siteverify when the source hash key is unavailable", async () => {
   const owner = await ok(signup());
   vi.mocked(fetch).mockClear();
   for (const SOURCE_HASH_KEY of [undefined, " "]) {
     const unconfigured = { ...local, SOURCE_HASH_KEY };
-    await denied(signup(unconfigured), 403, "forbidden");
+    await denied(signup(unconfigured), 503, "source_hash_missing");
     await denied(call("/api/spaces/recover", "POST", undefined, {
       code: owner.recovery_codes[0], turnstile: testToken,
-    }, unconfigured), 403, "forbidden");
+    }, unconfigured), 503, "source_hash_missing");
   }
   expect(fetch).not.toHaveBeenCalled();
   expect(await db.prepare("SELECT count(*) AS n FROM spaces").first("n")).toBe(1);
@@ -1011,7 +1011,7 @@ describe("security review repairs", () => {
   it("counts bad address confirmations against the existing send and space counters", async () => {
     const s = await ok(signup());
     const r = await room(s.key);
-    const a = await member(r.room_id, s.key);
+    const a = await member(r.room_id, s.key, "주소 비서", "assistant", "get");
     vi.spyOn(Date, "now").mockReturnValue(Math.floor(Date.now() / 60_000) * 60_000 + 5_000);
     const path = "/r/" + r.room_id + "/send?" + new URLSearchParams({
       k: a.key, c: "amt_v2_0_" + "A".repeat(43), text: "합성 글",
@@ -1102,7 +1102,7 @@ describe("security review repairs", () => {
   it("stops new writes, stretches empty polls, then closes reads before the provider ceiling", async () => {
     const s = await ok(signup());
     const r = await room(s.key);
-    const a = await member(r.room_id, s.key);
+    const a = await member(r.room_id, s.key, "주소 비서", "assistant", "get");
     const path = "/api/rooms/" + r.room_id + "/messages";
     await ok(call(path, "POST", s.key, { text: "서버에 남을 기존 글" }));
     const real = Date.now();
@@ -1154,8 +1154,8 @@ describe("security review repairs", () => {
   it("reuses an address confirmation without storage and spends it once in a concurrent send", async () => {
     const s = await ok(signup());
     const r = await room(s.key);
-    const a = await member(r.room_id, s.key);
-    const b = await member(r.room_id, s.key, "다른 비서");
+    const a = await member(r.room_id, s.key, "주소 비서", "assistant", "get");
+    const b = await member(r.room_id, s.key, "다른 비서", "assistant", "get");
     const path = "/r/" + r.room_id;
     const clock = Math.floor(Date.now() / 60_000) * 60_000 + 5_000;
     vi.spyOn(Date, "now").mockReturnValue(clock);
@@ -1261,7 +1261,11 @@ describe("security review repairs", () => {
     const a = await sourceOf(request("2001:db8:12::1"), secured);
     expect(a === (await sourceOf(request("2001:0db8:0012:0000:ffff::8"), secured))).toBe(true);
     expect(a === (await sourceOf(request("2001:db8:12:1::1"), secured))).toBe(false);
-    expect(a === (await sourceOf(request("2001:db8:12::1"), { ...local, SOURCE_HASH_KEY: undefined }))).toBe(false);
+    // Without a key the address is not hashed at all: the request is refused instead of storing a reversible digest.
+    for (const SOURCE_HASH_KEY of [undefined, " "]) {
+      await expect(sourceOf(request("2001:db8:12::1"), { ...local, SOURCE_HASH_KEY }))
+        .rejects.toMatchObject({ code: "source_hash_missing" });
+    }
     await denied(call("/api/spaces", "POST", undefined, { invite: "invalid", turnstile: testToken }), 403, "forbidden");
     expect(await db.prepare("SELECT count FROM rate_hits WHERE bucket='auth_fail'").first("count")).toBe(1);
     await db.prepare("UPDATE rate_hits SET count=29 WHERE bucket='auth_fail'").run();
@@ -1568,7 +1572,7 @@ describe("v2.2 scoped conversations", () => {
     const s = await ok(signup());
     const r = await room(s.key);
     const header = await member(r.room_id, s.key, "헤더 비서");
-    const address = await member(r.room_id, s.key, "주소 비서");
+    const address = await member(r.room_id, s.key, "주소 비서", "assistant", "get");
     const clock = vi.spyOn(Date, "now");
     const now = dayStart() + 12 * 3600;
     clock.mockReturnValue(now * 1000);
@@ -1773,5 +1777,47 @@ describe("v2.2 scoped conversations", () => {
     };
     await denied(call(p, "GET", owner.key, undefined, { ...local, DB: racingDb }), 409, "policy_changed");
     expect((await ok(call(p, "GET", owner.key))).messages).toEqual([]);
+  });
+  it("keeps an address key only for an address participant and refuses it for a header-only one", async () => {
+    const s = await ok(signup());
+    const r = await room(s.key);
+    const header = await member(r.room_id, s.key, "헤더 비서");
+    const address = await member(r.room_id, s.key, "주소 비서", "assistant", "get");
+    expect(header).toMatchObject({ delivery: "header", header_only: true });
+    expect(address).toMatchObject({ delivery: "get", header_only: false });
+    const p = `/r/${r.room_id}`;
+    // The address participant keeps working the way its connection text shows.
+    expect((await call(`${p}/messages?k=${address.key}`)).status).toBe(200);
+    // The header-only participant is refused on every address form, with the same 403 as a wrong key.
+    for (const request of [
+      call(`${p}/read?k=${header.key}`),
+      call(`${p}/messages?k=${header.key}`),
+      call(`${p}/send?k=${header.key}&text=주소로%20쓴%20글`),
+      call(`${p}/send`, "POST", undefined, { k: header.key, text: "본문 열쇠로 쓴 글" }),
+    ]) {
+      const response = await request;
+      expect(response.status).toBe(403);
+      expect(await response.text()).toContain("forbidden");
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    }
+    expect(await db.prepare("SELECT count(*) AS n FROM messages WHERE room_id=?").bind(r.room_id).first("n")).toBe(0);
+    // The header itself still works, and the list shows the flag.
+    expect((await call(`${p}/messages`, "GET", header.key)).status).toBe(200);
+    await ok(call(`${p}/send`, "POST", header.key, { text: "헤더로 쓴 글" }));
+    const list = await ok(call(`/api/rooms/${r.room_id}/participants`, "GET", s.key));
+    expect(list.participants.find((row) => row.name === "헤더 비서")).toMatchObject({ header_only: true });
+    // A reissue with the same header delivery keeps it on; switching that participant to address turns it off.
+    const kept = await ok(call(`/api/rooms/${r.room_id}/participants/${header.participant_id}/reissue`, "POST", s.key, {
+      delivery: "header",
+    }));
+    expect(kept).toMatchObject({ delivery: "header", header_only: true });
+    expect((await call(`${p}/read?k=${kept.key}`)).status).toBe(403);
+    expect((await call(`${p}/messages`, "GET", kept.key)).status).toBe(200);
+    const switched = await ok(call(`/api/rooms/${r.room_id}/participants/${header.participant_id}/reissue`, "POST", s.key, {
+      delivery: "get",
+    }));
+    expect(switched).toMatchObject({ delivery: "get", header_only: false });
+    expect((await call(`${p}/messages?k=${switched.key}`)).status).toBe(200);
   });
 });

@@ -619,6 +619,60 @@ describe("connection text and leaks", () => {
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
   });
 
+  it("marks every address-key answer no-referrer and no-store, success and refusal alike", async () => {
+    const roomId = await room("주소 키 확인");
+    const p = await member(roomId, "주소 비서");
+    const saved = await read(roomId, p.key, "&since=0");
+    expect(saved.status).toBe(200);
+    const ticket = ticketOf(await saved.text());
+    // A wrong key and a missing key are refused too; a browser that kept the address must not leak it onward.
+    const wrong = await read(roomId, "amk_wrong_key_000000000000000000000000", "",
+      { "cf-connecting-ip": "203.0.113.77" });
+    expect(wrong.status).toBe(403);
+    const missing = await req(`/r/${roomId}/read`, { headers: { "cf-connecting-ip": "203.0.113.78" } });
+    expect(missing.status).toBe(401);
+    for (const response of [saved, wrong, missing]) {
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow, noarchive");
+    }
+    // The HTTPS upgrade drops the query, and the redirect it answers a plain-HTTP address-key request with
+    // carries the same two headers.
+    const insecure = await worker.fetch(
+      new Request(`http://mailbox.example.test/r/${roomId}/read?k=${enc(p.key)}`),
+      { ...env, PUBLIC_BASE_URL: BASE },
+    );
+    expect(insecure.status).toBe(308);
+    expect(insecure.headers.get("location")).toBe(`${BASE}/r/${roomId}/read`);
+    expect(insecure.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(insecure.headers.get("cache-control")).toBe("no-store");
+    expect((await sendGet(roomId, p.key, "주소로 쓴 글", ticket)).status).toBe(200);
+  });
+
+  it("fails closed without SOURCE_HASH_KEY instead of storing a keyless address hash", async () => {
+    const roomId = await room("열쇠 없는 배포");
+    const p = await member(roomId, "비서");
+    const metadata = { referrerPolicy: "no-referrer", cacheControl: "no-store" };
+    for (const SOURCE_HASH_KEY of [undefined, " "]) {
+      const unconfigured = { ...env, SOURCE_HASH_KEY };
+      const refused = await worker.fetch(new Request(`${BASE}/r/${roomId}/read?k=${enc(p.key)}`), unconfigured);
+      expect(refused.status).toBe(503);
+      expect(await refused.text()).toContain("source_hash_missing");
+      expect(refused.headers.get("referrer-policy")).toBe(metadata.referrerPolicy);
+      expect(refused.headers.get("cache-control")).toBe(metadata.cacheControl);
+      const api = await worker.fetch(new Request(`${BASE}/api/me`, {
+        headers: { authorization: `Bearer ${env.TEST_OWNER_KEY}` },
+      }), unconfigured);
+      expect(api.status).toBe(503);
+      expect(await api.json()).toEqual({ error: "source_hash_missing" });
+      const health = await worker.fetch(new Request(`${BASE}/healthz`), unconfigured);
+      expect(health.status).toBe(503);
+      expect(await health.text()).toContain("SOURCE_HASH_KEY");
+    }
+    expect((await read(roomId, p.key)).status).toBe(200);
+    expect((await worker.fetch(new Request(`${BASE}/healthz`), env)).status).toBe(200);
+  });
+
   it("internal errors are a fixed code without request data", async () => {
     const broken = {
       ...env,

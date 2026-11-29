@@ -38,6 +38,11 @@ import { requireSql, refusal } from "./transaction";
 import { spaceLimit, spaceRateError, spaceReadHeadroom, takeParticipantRead, takeSpaceLimit, type SpaceReadUsage } from "./traffic";
 import { imageUsageArgs, imageUsageLimits, imageUsageSql, imageUploadsOn, loadImage } from "./images";
 
+/** A participant is header-only exactly when its connection text shows the key only in `X-Mailbox-Key`
+ * (`delivery = 'header'`, which is also every person's fixed delivery). Run right after an insert or a
+ * delivery change in the same batch, so a key issued as header-only is never accepted from `?k=`. */
+const HEADER_ONLY_SQL = "UPDATE participants SET header_only=CASE WHEN delivery='header' THEN 1 ELSE 0 END WHERE id=?";
+
 export async function serveAsset(request: Request, env: Env, url: URL) {
   // Credentials belong only on the API. Never forward headers, search or fragments to asset storage.
   if (request.headers.has("authorization") || request.headers.has("x-mailbox-key") || url.searchParams.has("k"))
@@ -72,6 +77,7 @@ export function apiError(e: unknown) {
     not_found: 404,
     signup_closed: 503,
     key_epoch_invalid: 503,
+    source_hash_missing: 503,
     invalid: 400,
     question_ambiguous: 400,
     image_invalid: 400,
@@ -447,7 +453,7 @@ async function members(
         ...guards,
         db
           .prepare(
-            "SELECT id AS participant_id,name,kind,ai_type,delivery,COALESCE(interval_minutes,10) AS interval_minutes," +
+            "SELECT id AS participant_id,name,kind,ai_type,delivery,header_only,COALESCE(interval_minutes,10) AS interval_minutes," +
               "is_owner,revoked,issued_at_message_id,first_read_at,last_read_at,last_read_at AS last_seen_at,created_at,avatar_preset,avatar_rev,device_label,role_note," +
               " CASE WHEN first_read_at IS NULL THEN 'created' WHEN last_read_at>=unixepoch()-300 THEN 'connected' ELSE 'last_seen' END AS status" +
               " FROM participants WHERE room_id=? ORDER BY is_owner DESC,created_at,rowid",
@@ -455,7 +461,9 @@ async function members(
           .bind(room),
       ])
     ).at(-1)!;
-    return json({ participants: rows.results.map((r) => ({ ...r, is_owner: !!r.is_owner, revoked: !!r.revoked })) });
+    return json({ participants: rows.results.map((r) => ({
+      ...r, is_owner: !!r.is_owner, revoked: !!r.revoked, header_only: !!r.header_only,
+    })) });
   }
   if (method === "PATCH" && tail.length === 1) {
     if (body.kind !== undefined || body.delivery !== undefined) throw new Refused("invalid");
@@ -535,6 +543,10 @@ async function members(
         "interval_minutes=CASE WHEN kind='assistant' THEN COALESCE(?,interval_minutes) ELSE interval_minutes END" +
         " WHERE id=?",
     ).bind(hash, space.epoch, delivery, reissueInterval ?? null, pid));
+    // The connection text shows the key once, in the form its delivery names. A header-only text (the default
+    // for most assistants, and always for people) therefore makes the secret header-only: an address-key from
+    // an earlier issuance is refused after this reissue, so the owner reconnects with the new text.
+    guards.push(db.prepare(HEADER_ONLY_SQL).bind(pid));
   } else {
     const name = cleanName(body.name);
     if (body.kind !== "human" && body.kind !== "assistant") throw new Refused("invalid");
@@ -559,6 +571,7 @@ async function members(
         savedPath && savedPath + ".delivery", defaults.delivery === "manual" ? "header" : defaults.delivery,
         rawInterval ?? null, savedPath && savedPath + ".interval_minutes", isAssistant ? defaults.interval_minutes : null,
         profileText(body.device_label, 64, true) ?? null, profileText(body.role_note, 240) ?? null, space.id),
+      db.prepare(HEADER_ONLY_SQL).bind(pid),
     );
   }
   const rows = (
@@ -566,7 +579,7 @@ async function members(
       ...guards,
       db
         .prepare(
-          "SELECT p.name,p.kind,p.ai_type,p.delivery,p.interval_minutes,r.name AS room_name FROM participants p JOIN rooms r ON r.id=p.room_id WHERE p.id=?",
+          "SELECT p.name,p.kind,p.ai_type,p.delivery,p.header_only,p.interval_minutes,r.name AS room_name FROM participants p JOIN rooms r ON r.id=p.room_id WHERE p.id=?",
         )
         .bind(pid),
     ])
@@ -576,6 +589,7 @@ async function members(
     kind: string;
     ai_type: string;
     delivery: string;
+    header_only: number;
     interval_minutes: number | null;
     room_name: string;
   };
@@ -597,6 +611,7 @@ async function members(
     ...output,
     ai_type: p.ai_type,
     delivery: p.delivery,
+    header_only: !!p.header_only,
     interval_minutes: effectiveInterval,
     connection_text: p.kind === "human" ? output.human_link : output.assistant_text,
   });

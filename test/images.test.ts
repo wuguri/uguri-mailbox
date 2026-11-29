@@ -47,9 +47,10 @@ async function fixture() {
     db.prepare("INSERT INTO participants(id,room_id,kind,name,is_owner,key_hash,created_at,key_epoch) VALUES(?,?,'human','방장',1,?,unixepoch(),0)")
       .bind(newId(), room, await sha256hex(newKey("internal_"))),
     ...await Promise.all([first, guest, address].map(async (p, index) => db.prepare(
-      "INSERT INTO participants(id,room_id,kind,name,key_hash,created_at,key_epoch,delivery) VALUES(?,?,?,?,?,unixepoch(),0,?)",
+      "INSERT INTO participants(id,room_id,kind,name,key_hash,created_at,key_epoch,delivery,header_only)" +
+        " VALUES(?,?,?,?,?,unixepoch(),0,?,?)",
     ).bind(p.id, room, index === 1 ? "human" : "assistant", "테스트 " + index,
-      await sha256hex(p.key), index === 2 ? "get" : "header"))),
+      await sha256hex(p.key), index === 2 ? "get" : "header", index === 2 ? 0 : 1))),
   ]);
   return { space, room, owner, first, guest, address };
 }
