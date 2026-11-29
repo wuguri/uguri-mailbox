@@ -57,12 +57,18 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html, body { margin: 0; padding: 0; }
+html {
+  min-height: 100%;
+  background:
+    radial-gradient(1200px 700px at 15% -10%, var(--bg-glow-1) 0%, transparent 62%),
+    radial-gradient(900px 600px at 110% 6%, var(--bg-glow-2) 0%, transparent 58%),
+    var(--bg);
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", sans-serif;
-  background:
-    radial-gradient(1200px 600px at 15% -10%, var(--bg-glow-1) 0%, transparent 60%),
-    radial-gradient(900px 500px at 110% 8%, var(--bg-glow-2) 0%, transparent 55%),
-    var(--bg);
+  background: transparent;
   color: var(--ink);
   line-height: 1.45;
   letter-spacing: -0.01em;
@@ -721,3 +727,5 @@ body.no-motion *, body.no-motion *::before, body.no-motion *::after { animation:
   display: inline-grid; place-items: center;
 }
 .tabbtn { position: relative; }
+.macts { margin-left: auto; display: inline-flex; gap: 2px; align-items: center; }
+.mreply { margin-left: 0; }

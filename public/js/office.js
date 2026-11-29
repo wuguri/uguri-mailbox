@@ -682,7 +682,9 @@
         upsertMemo(m.text + "\n\n#" + zone, "personal");
         toast("메모 탭에 저장했어요 · #" + zone);
       });
-      head.append(rb, saveMemo);
+      var acts = el("span", "macts");
+      acts.append(rb, saveMemo);
+      head.appendChild(acts);
       body.appendChild(head);
 
       var text = el("div", "mtext");
@@ -821,7 +823,8 @@
     t1head.appendChild(t1more);
     var sum = el("div", "dsum");
     sum.appendChild(sumItem(String(activeAutos.length), "오늘 일정"));
-    sum.appendChild(sumItem(String(unreadCount()), "새 글", true));
+    var unreadNow = unreadCount();
+    sum.appendChild(sumItem(String(unreadNow), "새 글", unreadNow > 0));
     sum.appendChild(sumItem(String(pending), "진행 중"));
     today1.append(t1head, sum);
 
