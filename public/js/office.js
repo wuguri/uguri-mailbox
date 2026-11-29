@@ -510,7 +510,7 @@
     if (!hint) return;
     hint.textContent = rememberedSpaceKey()
       ? "이 기기 우편함 열쇠가 기억돼 있어요. 한 번만 누르면 주인님 자리로 연결돼요."
-      : "우편함 열쇠가 기억돼 있지 않아요. 아래 칸에 공간 열쇠(ams_…)나 참가자 열쇠(amk_…)를 붙여넣고 연결해 주세요.";
+      : "우편함 앱 설정에서 '이 기기에 열쇠 기억하기'를 켜면 열쇠 없이 연결돼요. 지금은 아래 칸에 공간 열쇠(ams_…)를 붙여넣어도 돼요.";
   }
 
   function finishConnect(conn, remember, asOwner) {
@@ -544,7 +544,7 @@
       spaceKey = "";
       setSrvBusy(false);
       var code = err && err.code;
-      if (code === "forbidden") showSrvError("공간 열쇠가 맞지 않아요. 우편함 앱의 공간 열쇠를 다시 확인해 주세요.");
+      if (code === "forbidden") showSrvError("공간 열쇠가 맞지 않아요. 우편함 앱에서 '이 기기에 열쇠 기억하기'를 껐다 켜서 지금 열쇠로 갱신한 뒤 다시 눌러 주세요.");
       else if (code === "rate_limited") showSrvError("요청이 잠깐 막혔어요. 1분 뒤에 다시 눌러 주세요.");
       else showSrvError("주인님 자리로 연결하지 못했어요 (" + ((err && err.message) || err) + ")");
     });
@@ -563,7 +563,7 @@
     if (ownerPreferred) {
       var remembered = rememberedSpaceKey();
       if (remembered) { connectOwner(remembered, "", remember); return; }
-      showSrvError("우편함 열쇠가 이 기기에 기억돼 있지 않아요. 우편함 앱에서 '이 기기 열쇠 기억하기'를 켜거나, 공간 열쇠(ams_…)를 아래 칸에 붙여넣고 다시 눌러 주세요.");
+      showSrvError("이 기기에 우편함 열쇠가 기억돼 있지 않아요. 우편함 앱 설정에서 '이 기기에 열쇠 기억하기'를 켜고 다시 눌러 주세요(켜져 있었다면 껐다 켜면 지금 열쇠로 갱신돼요). 아니면 공간 열쇠(ams_…)를 아래 칸에 붙여넣어 연결하세요.");
       $("keyInput").focus();
       return;
     }
