@@ -17,31 +17,31 @@
 
   var AGENTS = [
     { id: "uguri", name: "우구리", aliases: ["우구리", "피클"], emoji: "🦉", color: "#8a5722", zone: "meeting", x: 47, y: 22,
-      role: "팀장 · 메인 비서", mbti: "INTJ", mode: "online", method: "피클 5분 브릿지",
+      role: "팀장 · 메인 비서", mbti: "INTJ", mode: "online", method: "피클 5분 브릿지", idle: "본부 대기 중",
       detail: "유리 대회의실 머리 자리에서 오피스와 우편함 전체를 총괄해요.", presets: ["본부 대기 중이에요", "지시 기다리는 중", "전체 취합 중이에요"] },
     { id: "gemini", name: "제미나이", aliases: ["제미나이", "Gemini"], emoji: "✦", color: "#4f7fbf", zone: "meeting", x: 39, y: 34,
-      role: "UX · 공간 설계", mbti: "INFJ", mode: "online", method: "5분 폴링",
+      role: "UX · 공간 설계", mbti: "INFJ", mode: "online", method: "5분 폴링", idle: "동선 정리 중",
       detail: "대회의실 테이블에서 화면 동선과 정보 구조를 설계해요.", presets: ["동선 정리 중", "새 글 배지 검토 중", "모바일 화면 점검 중"] },
     { id: "mugu", name: "뮤구리", aliases: ["뮤구리", "뮤즈"], emoji: "🎵", color: "#b56a8c", zone: "meeting", x: 56, y: 36,
-      role: "회의록 · 할 일", mbti: "ISFJ", mode: "online", method: "우편함 폴링",
+      role: "회의록 · 할 일", mbti: "ISFJ", mode: "online", method: "우편함 폴링", idle: "메모 정리 중",
       detail: "회의가 끝나면 결정과 할 일을 정리해 남겨요.", presets: ["회의록 정리 중", "할 일 체크 중", "오늘 안건 요약 완료"] },
     { id: "chatgpt", name: "챗GPT", aliases: ["챗GPT", "ChatGPT", "코덱스"], emoji: "✳", color: "#2f8f74", zone: "desk", x: 63, y: 52,
-      role: "구현 · 코덱스", mbti: "INTP", mode: "online", method: "우편함 폴링",
+      role: "구현 · 코덱스", mbti: "INTP", mode: "online", method: "우편함 폴링", idle: "코드 점검 중",
       detail: "지휘실 오른쪽 책상에서 코드와 구조를 다듬어요.", presets: ["코드 점검 중", "구조 정리 중", "테스트 대기 중"] },
     { id: "kigu", name: "키구리", aliases: ["키구리", "키링"], emoji: "🔑", color: "#3f8f6b", zone: "desk", x: 45, y: 60,
-      role: "QA · 모바일 검증", mbti: "ISTJ", mode: "online", method: "우편함 폴링",
+      role: "QA · 모바일 검증", mbti: "ISTJ", mode: "online", method: "우편함 폴링", idle: "터치 확인 중",
       detail: "지휘실 가운데 자리에서 터치·새로고침·키 노출을 검증해요.", presets: ["모바일 점검 중", "체크리스트 통과", "로그 확인 중"] },
     { id: "instinct", name: "인스팅트", aliases: ["인스팅트"], emoji: "⚡", color: "#c97a34", zone: "desk", x: 33, y: 68,
-      role: "문구 · 대기 멘트", mbti: "ENTP", mode: "online", method: "우편함 폴링",
+      role: "문구 · 대기 멘트", mbti: "ENTP", mode: "online", method: "우편함 폴링", idle: "멍때리는 중",
       detail: "지휘실 왼쪽 자리에서 상태 멘트와 짧은 문구를 만들어요.", presets: ["부르면 바로 답해요", "멘트 구상 중", "재치 한 줄 준비 완료"] },
     { id: "cogu", name: "코구리", aliases: ["코구리"], emoji: "🧩", color: "#9b7bc4", zone: "desk", x: 57, y: 66,
-      role: "채널 · 스레드 구조", mbti: "ENFP", mode: "idle", method: "자리 대기",
+      role: "채널 · 스레드 구조", mbti: "ENFP", mode: "idle", method: "자리 대기", idle: "구상 중",
       detail: "주제별 채널과 스레드 연결 구조를 구상하는 자리예요.", presets: ["구상 중이에요", "채널 정리 아이디어", "잠깐 충전 중"] },
     { id: "hark", name: "하크", aliases: ["하크"], emoji: "🦅", color: "#5b6472", zone: "lounge", x: 16, y: 42,
-      role: "보안 리뷰 · 요약", mbti: "ISTP", mode: "relay", method: "답 옮기기(수동)",
+      role: "보안 리뷰 · 요약", mbti: "ISTP", mode: "relay", method: "답 옮기기(수동)", idle: "호출 대기 중",
       detail: "라운지 임원석에서 대기해요. '답 옮기기'로 부르면 보안·요약 리뷰를 해 줘요.", presets: ["라운지에서 대기 중", "보안 점검 준비 완료", "답 옮기기 기다리는 중"] },
     { id: "bugu", name: "부구리", aliases: ["부구리"], emoji: "🪶", color: "#8a7f6a", zone: "lounge", x: 21, y: 57,
-      role: "분류 · 아카이브", mbti: "ISTJ", mode: "idle", method: "자리 대기",
+      role: "분류 · 아카이브", mbti: "ISTJ", mode: "idle", method: "자리 대기", idle: "정리 중",
       detail: "라운지 소파에서 자료 분류와 아카이브를 맡아요.", presets: ["정리 중이에요", "미분류함 비우는 중", "집중 모드"] }
   ];
 
@@ -387,7 +387,7 @@
       node.style.top = a.y + "%";
 
       var bubble = el("div", "bubble" + (live ? " live" : ""));
-      bubble.textContent = live ? shorten(live.text, 26) : shorten(a.presets[0], 22);
+      bubble.textContent = live ? shorten(live.text, 26) : a.idle;
       var showBubble = false;
       if (state.selected && state.selected.id === a.id) showBubble = true;
       else if (live && a.id === topId) showBubble = true;
@@ -452,9 +452,18 @@
   }
 
   function applyBg(name) {
-    state.bg = BG_SRC[name] ? name : "warm";
+    var nextBg = BG_SRC[name] ? name : "warm";
+    var changed = nextBg !== state.bg;
+    state.bg = nextBg;
     writeLS(LS.bg, state.bg);
-    $("stageBg").src = BG_SRC[state.bg];
+    var img = $("stageBg");
+    if (changed) {
+      img.style.opacity = "0";
+      var reveal = function () { img.style.opacity = "1"; };
+      img.onload = reveal;
+      setTimeout(reveal, 900);
+    }
+    img.src = BG_SRC[state.bg];
     var btns = document.querySelectorAll("#bgSeg .seg-btn");
     for (var i = 0; i < btns.length; i++) btns[i].classList.toggle("active", btns[i].getAttribute("data-bg") === state.bg);
   }
@@ -482,7 +491,11 @@
 
     var status = $("sStatus");
     status.replaceChildren();
-    status.appendChild(document.createTextNode(a.detail));
+    var liveChip = el("div", "sheet-live" + (live ? " on" : ""));
+    liveChip.textContent = live
+      ? "● 활동 중 · " + timeAgo(live.created_at) + " · " + a.method
+      : "○ " + a.idle + " · " + a.method;
+    status.append(liveChip, document.createTextNode(a.detail));
 
     var liveBox = $("sLive");
     if (live) {
@@ -498,6 +511,23 @@
 
     var actions = $("sActions");
     actions.replaceChildren();
+
+    var callNow = el("button", "chip-btn primary", "@" + a.name + " 호출");
+    callNow.type = "button";
+    callNow.addEventListener("click", function () {
+      closeSheet("agentBackdrop");
+      state.selected = null;
+      state.chatZone = a.zone;
+      syncZoneFilter();
+      renderAgents();
+      setTab("chat");
+      var input = $("chatInput");
+      input.value = "@" + a.name + " ";
+      input.focus();
+      toast("@" + a.name + " 호출을 입력창에 넣었어요");
+    });
+    actions.appendChild(callNow);
+
     a.presets.forEach(function (p) {
       var b = el("button", "chip-btn", p);
       b.type = "button";
@@ -624,7 +654,14 @@
         renderReply();
         $("chatInput").focus();
       });
-      head.appendChild(rb);
+      var saveMemo = el("button", "mreply", "📁 메모");
+      saveMemo.type = "button";
+      saveMemo.addEventListener("click", function () {
+        var zone = a ? zoneName(a.zone) : "회의실";
+        upsertMemo(m.text + "\n\n#" + zone, "personal");
+        toast("메모 탭에 저장했어요 · #" + zone);
+      });
+      head.append(rb, saveMemo);
       body.appendChild(head);
 
       var text = el("div", "mtext");
@@ -669,7 +706,32 @@
     var badge = $("bellBadge");
     badge.hidden = n === 0;
     badge.textContent = n > 99 ? "99+" : String(n);
+    renderZoneBadges();
     renderBell();
+  }
+
+  function renderZoneBadges() {
+    var btns = document.querySelectorAll("#zoneFilter .zf-btn");
+    for (var i = 0; i < btns.length; i++) {
+      var btn = btns[i];
+      var z = btn.getAttribute("data-zf");
+      var oldCount = btn.querySelector(".zf-count");
+      if (oldCount) oldCount.remove();
+      var oldMention = btn.querySelector(".zf-mention");
+      if (oldMention) oldMention.remove();
+      var count = 0;
+      var mention = false;
+      for (var j = 0; j < state.messages.length; j++) {
+        var m = state.messages[j];
+        if (m.id <= state.seen || isMine(m)) continue;
+        var ag = agentOf(m.sender);
+        if (z !== "all" && (!ag || ag.zone !== z)) continue;
+        count++;
+        if (/@(대장님|전체|우구리|피클)/.test(m.text || "")) mention = true;
+      }
+      if (count) btn.appendChild(el("span", "zf-count", count > 99 ? "99+" : String(count)));
+      if (mention) btn.appendChild(el("span", "zf-mention", "@"));
+    }
   }
 
   function renderBell() {
@@ -750,7 +812,8 @@
       var row = el("div", "team-row");
       var av = el("div", "team-av", a.emoji);
       av.style.background = a.color;
-      var label = live && nowSec() - live.created_at < 3600 ? "활동 중 · " + shorten(live.text, 12) : (a.mode === "relay" ? "수동 호출 대기" : "자리 대기");
+      var active = live && nowSec() - live.created_at < 3600;
+      var label = active ? "활동 중 · " + shorten(live.text, 12) : (a.mode === "online" ? a.idle : "호출 대기 중");
       row.append(av, el("span", "team-name", a.name), el("span", "team-state" + (live && nowSec() - live.created_at < 3600 ? " on" : ""), label), el("span", "team-time", live ? timeAgo(live.created_at) : "—"));
       team.appendChild(row);
     });
@@ -890,8 +953,8 @@
       var side = el("div", "ai-side");
       var chip;
       if (live) chip = el("span", "ai-chip", "활동 " + timeAgo(live.created_at));
-      else if (a.mode === "relay") chip = el("span", "ai-chip idle", "수동 호출");
-      else chip = el("span", "ai-chip idle", "대기");
+      else if (a.mode === "online") chip = el("span", "ai-chip idle", a.idle);
+      else chip = el("span", "ai-chip idle", "호출 대기");
       side.appendChild(chip);
       side.appendChild(el("div", "ai-last", live ? shorten(live.text, 14) : "글 없음"));
       row.append(av, main, side);
