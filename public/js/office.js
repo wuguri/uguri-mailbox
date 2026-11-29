@@ -1413,7 +1413,7 @@
     if (state.conn) {
       var last = Number(readLS(LS.sync, "0")) || 0;
       if (last) state.lastSync = last;
-      syncMailbox({ full: true });
+      syncMailbox({ full: state.messages.length === 0 });
     }
     setInterval(function () { if (state.conn) syncMailbox(); }, SYNC_MS);
     setInterval(function () { renderCalendar(); }, 60000);
