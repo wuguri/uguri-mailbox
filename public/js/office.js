@@ -55,6 +55,7 @@
     chatZone: "all",
     selected: null,
     conn: null,
+    connStore: "local",
     roomName: "",
     meName: "",
     messages: [],
@@ -90,13 +91,57 @@
   function writeLS(key, value) {
     try { localStorage.setItem(key, value); } catch (e) { /* private mode */ }
   }
+  /* localStorage = 이 기기에 기억, sessionStorage = 탭을 닫으면 사라짐 */
+  function storeOf(kind) {
+    try { return kind === "session" ? window.sessionStorage : window.localStorage; } catch (e) { return null; }
+  }
+  function storeGet(kind, key) {
+    var s = storeOf(kind);
+    if (!s) return null;
+    try { return s.getItem(key); } catch (e) { return null; }
+  }
+  function storeSet(kind, key, value) {
+    var s = storeOf(kind);
+    if (!s) return false;
+    try { s.setItem(key, value); return true; } catch (e) { return false; }
+  }
+  function storeDel(kind, key) {
+    var s = storeOf(kind);
+    if (!s) return;
+    try { s.removeItem(key); } catch (e) { /* ignore */ }
+  }
+  function connStoreKind() { return state.connStore === "session" ? "session" : "local"; }
+  function readPref(key, fallback) {
+    var v = storeGet(connStoreKind(), key);
+    return v == null ? fallback : v;
+  }
+  function writePref(key, value) {
+    var kind = connStoreKind();
+    storeSet(kind, key, value);
+    storeDel(kind === "local" ? "session" : "local", key);
+  }
+  function connKeys() { return [LS.conn, LS.cache, LS.room, LS.seen, LS.sync]; }
+  function clearConnStore(kind) {
+    connKeys().forEach(function (k) { storeDel(kind, k); });
+  }
   function readConn() {
-    try {
-      var raw = localStorage.getItem(LS.conn);
-      if (!raw) return null;
-      var c = JSON.parse(raw);
-      return c && c.key ? c : null;
-    } catch (e) { return null; }
+    var kinds = ["local", "session"];
+    for (var i = 0; i < kinds.length; i++) {
+      var raw = storeGet(kinds[i], LS.conn);
+      if (!raw) continue;
+      try {
+        var c = JSON.parse(raw);
+        if (c && c.key) { state.connStore = kinds[i]; return c; }
+      } catch (e) { /* corrupt entry */ }
+    }
+    state.connStore = "local";
+    return null;
+  }
+  function saveConn(c, remember) {
+    var kind = remember ? "local" : "session";
+    clearConnStore(remember ? "session" : "local");
+    state.connStore = kind;
+    storeSet(kind, LS.conn, JSON.stringify(c));
   }
   function nowSec() { return Math.floor(Date.now() / 1000); }
   function pad2(n) { return (n < 10 ? "0" : "") + n; }
@@ -182,6 +227,8 @@
 
   function openServer() {
     $("srvErr").classList.remove("show");
+    var rememberBox = $("srvRemember");
+    if (rememberBox) rememberBox.checked = !(state.conn && connStoreKind() === "session");
     openSheet("serverBackdrop");
   }
 
@@ -251,19 +298,19 @@
     }).then(function (data) {
       if (!data || !Array.isArray(data.messages)) throw new Error("bad response");
       state.roomName = (data.room && data.room.name) || state.roomName;
-      if (state.roomName) writeLS(LS.room, state.roomName);
+      if (state.roomName) writePref(LS.room, state.roomName);
       state.meName = (data.me && data.me.name) || state.meName;
       mergeMessages(data.messages, first);
       if (typeof data.next === "number" && data.next > state.next) state.next = data.next;
       state.retryUntil = 0;
       if (!state.seen && state.messages.length) {
         state.seen = state.messages[state.messages.length - 1].id;
-        writeLS(LS.seen, String(state.seen));
+        writePref(LS.seen, String(state.seen));
       }
       state.lastSync = nowSec();
       state.error = "";
       cacheMessages();
-      writeLS(LS.sync, String(state.lastSync));
+      writePref(LS.sync, String(state.lastSync));
       renderConn();
       renderAgents();
       renderFeed();
@@ -282,18 +329,19 @@
   }
 
   function cacheMessages() {
+    if (!state.conn) return;
     try {
       var list = state.messages.slice(-60).map(function (m) {
         return { id: m.id, sender: m.sender, text: m.text, created_at: m.created_at, reply_to: m.reply_to };
       });
-      localStorage.setItem(LS.cache, JSON.stringify({ room: state.conn ? state.conn.room : "", at: nowSec(), messages: list }));
+      writePref(LS.cache, JSON.stringify({ room: state.conn.room, at: nowSec(), messages: list }));
     } catch (e) { /* quota */ }
   }
 
   function readCache() {
+    var raw = storeGet(connStoreKind(), LS.cache);
+    if (!raw) return null;
     try {
-      var raw = localStorage.getItem(LS.cache);
-      if (!raw) return null;
       var c = JSON.parse(raw);
       if (!c || !Array.isArray(c.messages)) return null;
       if (!state.conn || c.room !== state.conn.room) return null;
@@ -724,7 +772,7 @@
   function markSeen() {
     var max = state.seen;
     for (var i = 0; i < state.messages.length; i++) if (state.messages[i].id > max) max = state.messages[i].id;
-    if (max !== state.seen) { state.seen = max; writeLS(LS.seen, String(max)); }
+    if (max !== state.seen) { state.seen = max; writePref(LS.seen, String(max)); }
     renderBadges();
   }
 
@@ -741,6 +789,13 @@
       var oldTabCount = chatTab.querySelector(".tab-count");
       if (oldTabCount) oldTabCount.remove();
       if (n) chatTab.appendChild(el("span", "tab-count", n > 99 ? "99+" : String(n)));
+    }
+
+    var chatNav = document.querySelector('.bottomnav [data-nav="chat"]');
+    if (chatNav) {
+      var oldNavCount = chatNav.querySelector(".nav-count");
+      if (oldNavCount) oldNavCount.remove();
+      if (n) chatNav.appendChild(el("span", "nav-count", n > 99 ? "99+" : String(n)));
     }
   }
 
@@ -1305,26 +1360,47 @@
         return;
       }
       err.classList.remove("show");
+      var prevRoom = state.conn ? state.conn.room : "";
+      var rememberBox = $("srvRemember");
+      saveConn(parsed, !rememberBox || rememberBox.checked);
       state.conn = parsed;
-      writeLS(LS.conn, JSON.stringify(parsed));
       $("keyInput").value = "";
       closeSheet("serverBackdrop");
       state.messages = [];
       state.next = 0;
+      state.lastSync = 0;
+      state.error = "";
+      if (prevRoom && prevRoom !== parsed.room) {
+        state.seen = 0;
+        storeDel(connStoreKind(), LS.seen);
+        storeDel(connStoreKind(), LS.sync);
+      }
       renderConn();
       syncMailbox({ full: true }).then(function () {
         if (!state.error) toast("연결됐어요 · " + (state.roomName || "우편함"));
       });
     });
     $("srvDisconnect").addEventListener("click", function () {
-      try { localStorage.removeItem(LS.conn); } catch (e) { /* ignore */ }
+      /* 열쇠·대화 캐시·동기화 흔적을 두 저장소 모두에서 지운다 */
+      clearConnStore("local");
+      clearConnStore("session");
+      state.connStore = "local";
       state.conn = null;
       state.messages = [];
       state.next = 0;
       state.roomName = "";
       state.meName = "";
       state.lastSync = 0;
+      state.seen = 0;
+      state.replyTo = null;
+      state.error = "";
+      state.retryUntil = 0;
+      if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
+      localIds = {};
+      var rememberReset = $("srvRemember");
+      if (rememberReset) rememberReset.checked = true;
       closeSheet("serverBackdrop");
+      renderReply();
       renderConn();
       renderAgents();
       renderFeed();
@@ -1379,16 +1455,16 @@
 
   function boot() {
     state.conn = readConn();
-    state.roomName = readLS(LS.room, "");
+    state.roomName = readPref(LS.room, "");
     var cached = readCache();
-    if (cached) {
+    if (state.conn && cached && cached.room === state.conn.room) {
       state.messages = cached.messages;
       var maxCached = 0;
       cached.messages.forEach(function (m) { if (m.id > maxCached) maxCached = m.id; });
       state.next = maxCached;
       state.lastSync = cached.at || 0;
     }
-    state.seen = Number(readLS(LS.seen, "0")) || 0;
+    state.seen = Number(readPref(LS.seen, "0")) || 0;
     state.bg = readLS(LS.bg, "warm");
     applyTheme(readLS(LS.theme, "light") === "dark" ? "dark" : "light");
     applyBg(state.bg);
@@ -1412,7 +1488,7 @@
     syncPill();
 
     if (state.conn) {
-      var last = Number(readLS(LS.sync, "0")) || 0;
+      var last = Number(readPref(LS.sync, "0")) || 0;
       if (last) state.lastSync = last;
       syncMailbox({ full: state.messages.length === 0 });
     }

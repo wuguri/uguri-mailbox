@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="우구리 오피스" />
   <title>우구리 AI 오피스 v1.0 · 희중님 전용</title>
-  <link rel="stylesheet" href="/css/office.css?v=19" />
+  <link rel="stylesheet" href="/css/office.css?v=20" />
 </head>
 <body>
   <div class="app">
@@ -226,7 +226,7 @@
     </main>
 
     <nav class="bottomnav" id="bottomNav" aria-label="빠른 이동">
-      <button type="button" data-nav="map"><span>🤖</span>봇</button>
+      <button type="button" data-nav="map"><span>🗺️</span>맵</button>
       <button type="button" data-nav="chat"><span>💬</span>대화</button>
       <button type="button" data-nav="memo"><span>📁</span>메모</button>
     </nav>
@@ -262,8 +262,13 @@
       </div>
       <div class="sheet-box">
         우편함 방의 <b>참가자 링크</b>(<code>/r/방번호/#k=amk_…</code>)나 <b>열쇠</b>(<code>amk_…</code>)를 한 번만 붙여넣으세요.
-        <p class="hint-sm">열쇠는 이 폰 브라우저(localStorage)에만 저장되고 화면·주소창에는 남지 않아요.</p>
+        <p class="hint-sm">열쇠는 화면·주소창에는 남지 않아요. 저장 위치는 아래에서 고를 수 있어요.</p>
         <input class="key-input" id="keyInput" type="password" placeholder="/r/VGzbGzrAE9sv/#k=amk_… 또는 amk_…" autocapitalize="off" autocomplete="off" spellcheck="false" />
+        <label class="remember-row">
+          <input id="srvRemember" type="checkbox" checked />
+          <span class="remember-label">이 기기에 기억</span>
+          <span class="remember-hint">끄면 이 탭을 닫을 때 열쇠와 대화 캐시가 지워져요</span>
+        </label>
         <div class="err-msg" id="srvErr"></div>
       </div>
       <div class="sheet-actions">
@@ -292,6 +297,6 @@
 
   <div class="toast" id="toast" hidden></div>
 
-  <script src="/js/office.js?v=19" defer></script>
+  <script src="/js/office.js?v=20" defer></script>
 </body>
 </html>
