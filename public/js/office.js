@@ -1331,6 +1331,7 @@
       renderBadges();
       renderDashboard();
       renderAiList();
+      renderHeroSub();
       syncPill();
       toast("연결을 해제했어요");
     });
