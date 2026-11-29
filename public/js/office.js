@@ -74,6 +74,10 @@
     memoTag: "all",
     memoScope: "personal",
     editingId: null,
+    draftImage: null,
+    imgBusy: false,
+    callSel: {},
+    relayFor: null,
     error: ""
   };
 
@@ -332,7 +336,9 @@
     if (!state.conn) return;
     try {
       var list = state.messages.slice(-60).map(function (m) {
-        return { id: m.id, sender: m.sender, text: m.text, created_at: m.created_at, reply_to: m.reply_to };
+        var item = { id: m.id, sender: m.sender, text: m.text, created_at: m.created_at, reply_to: m.reply_to };
+        if (m.image) item.image = { mime: m.image.mime, bytes: m.image.bytes, width: m.image.width, height: m.image.height };
+        return item;
       });
       writePref(LS.cache, JSON.stringify({ room: state.conn.room, at: nowSec(), messages: list }));
     } catch (e) { /* quota */ }
@@ -412,6 +418,499 @@
       toast("전송 실패: " + (err.message || err));
       return false;
     });
+  }
+
+  /* ---------- 회의실: 사진 첨부 (v21) ---------- */
+  var MAX_IMAGE_BYTES = 48000;
+  var MAX_IMAGE_EDGE = 1600;
+  var IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
+  var imageEntries = {};
+  var imageQueue = [];
+  var imageWorking = false;
+  var photoObserver = typeof IntersectionObserver === "function" ? new IntersectionObserver(function (entries) {
+    for (var i = 0; i < entries.length; i++) {
+      if (!entries[i].isIntersecting) continue;
+      photoObserver.unobserve(entries[i].target);
+      loadImageSoon(Number(entries[i].target.getAttribute("data-image-id")));
+    }
+  }) : null;
+
+  function formatBytes(bytes) {
+    return bytes < 1000000
+      ? Math.ceil(bytes / 1000).toLocaleString("ko-KR") + " KB"
+      : (bytes / 1000000).toFixed(1) + " MB";
+  }
+
+  async function shrinkImage(file) {
+    if (file.size > 20000000) throw new Error("사진이 너무 커요 (20MB까지)");
+    if (IMAGE_TYPES.indexOf(file.type) === -1) throw new Error("PNG·JPEG·WebP 사진만 붙일 수 있어요");
+    var bitmap;
+    try {
+      bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    } catch (e) {
+      throw new Error("이 사진 파일을 열 수 없어요");
+    }
+    try {
+      var canvas = document.createElement("canvas");
+      var ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("이 브라우저는 사진 변환을 지원하지 않아요");
+      var encode = function (format, quality) {
+        return new Promise(function (resolve) { canvas.toBlob(resolve, format, quality); });
+      };
+      var fill = function (w, h) {
+        ctx.globalCompositeOperation = "destination-over";
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, w, h);
+      };
+      var format = "image/webp";
+      var prevW = 0, prevH = 0;
+      var sizes = [1600, 1200, 960, 720, 540, 400, 320, 240];
+      for (var s = 0; s < sizes.length; s++) {
+        var edge = Math.min(sizes[s], MAX_IMAGE_EDGE);
+        var ratio = Math.min(1, edge / Math.max(bitmap.width, bitmap.height));
+        var w = Math.max(1, Math.round(bitmap.width * ratio));
+        var h = Math.max(1, Math.round(bitmap.height * ratio));
+        if (w === prevW && h === prevH) continue;
+        prevW = w; prevH = h;
+        canvas.width = w;
+        canvas.height = h;
+        ctx.globalCompositeOperation = "source-over";
+        ctx.drawImage(bitmap, 0, 0, w, h);
+        if (format === "image/jpeg") fill(w, h);
+        var qualities = [0.85, 0.65, 0.44];
+        for (var q = 0; q < qualities.length; q++) {
+          var blob = await encode(format, qualities[q]);
+          if (format === "image/webp" && (!blob || blob.type !== format)) {
+            format = "image/jpeg";
+            ctx.globalCompositeOperation = "source-over";
+            ctx.drawImage(bitmap, 0, 0, w, h);
+            fill(w, h);
+            blob = await encode(format, qualities[q]);
+          }
+          if (blob && blob.type === format && blob.size <= MAX_IMAGE_BYTES) return { blob: blob, width: w, height: h };
+        }
+      }
+      throw new Error("사진을 48KB 아래로 줄이지 못했어요. 더 작은 사진을 골라 주세요.");
+    } finally {
+      bitmap.close();
+    }
+  }
+
+  function renderDraft() {
+    var bar = $("composerDraft");
+    var thumb = $("draftThumb");
+    var size = $("draftSize");
+    var remove = $("draftRemove");
+    var hint = $("draftHint");
+    var draft = state.draftImage;
+    var busy = state.imgBusy;
+    bar.hidden = !draft && !busy;
+    thumb.hidden = !draft;
+    remove.hidden = !draft;
+    hint.hidden = !!draft || busy;
+    if (draft) {
+      thumb.src = draft.url;
+      size.textContent = formatBytes(draft.blob.size) + " · " + draft.width + "×" + draft.height;
+    } else {
+      size.textContent = busy ? "사진을 줄이는 중…" : "";
+    }
+  }
+
+  function setDraftImage(draft) {
+    var old = state.draftImage;
+    if (old && old !== draft) URL.revokeObjectURL(old.url);
+    state.draftImage = draft;
+    $("chatInput").placeholder = draft ? "사진 설명을 한 줄로 (선택)" : "대장님, 지시를 한 줄로";
+    renderDraft();
+  }
+
+  function openPhotoPicker() {
+    if (!state.conn) {
+      toast("먼저 AI 서버 열쇠를 연결해 주세요");
+      openServer();
+      return;
+    }
+    var input = $("photoInput");
+    input.value = "";
+    input.click();
+  }
+
+  function choosePhoto(file) {
+    if (!file || state.imgBusy) return;
+    state.imgBusy = true;
+    renderDraft();
+    shrinkImage(file).then(function (result) {
+      state.imgBusy = false;
+      setDraftImage({ blob: result.blob, url: URL.createObjectURL(result.blob), width: result.width, height: result.height });
+    }).catch(function (err) {
+      state.imgBusy = false;
+      renderDraft();
+      toast(err && err.message ? err.message : "사진을 붙이지 못했어요");
+    });
+  }
+
+  function sendImage(draft, caption, replyTo) {
+    if (!state.conn) {
+      toast("먼저 AI 서버 열쇠를 연결해 주세요");
+      openServer();
+      return Promise.resolve(false);
+    }
+    var headers = { "X-Mailbox-Key": state.conn.key, "Content-Type": draft.blob.type || "image/jpeg" };
+    if (caption) headers["X-Mailbox-Text"] = encodeURIComponent(caption);
+    return fetch("/r/" + encodeURIComponent(state.conn.room) + "/image", {
+      method: "POST",
+      headers: headers,
+      credentials: "omit",
+      cache: "no-store",
+      body: draft.blob
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (res.status === 429) {
+          var ra = Number(data.retry_after) || Number(res.headers.get("Retry-After")) || 30;
+          state.retryUntil = Date.now() + ra * 1000;
+          throw new Error("잠시 후 다시 (" + ra + "초)");
+        }
+        if (!res.ok) {
+          if (res.status === 503) throw new Error("이 방은 사진 첨부가 꺼져 있어요");
+          if (res.status === 413) throw new Error("사진이 서버 한도(48KB)보다 커요");
+          if (data.error === "image_unsupported") throw new Error("이 열쇠로는 사진을 올릴 수 없어요. 헤더 전용 열쇠로 다시 연결해 주세요");
+          throw new Error(data.message || data.error || ("HTTP " + res.status));
+        }
+        return data;
+      });
+    }).then(function (data) {
+      var id = typeof data.id === "number" ? data.id : state.next + 1;
+      localIds[id] = true;
+      if (state.next < id) state.next = id;
+      imageEntries[id] = { url: draft.url };
+      mergeMessages([{
+        id: id,
+        sender: state.meName || "피클",
+        text: caption,
+        created_at: nowSec(),
+        reply_to: replyTo || null,
+        image: { mime: draft.blob.type, bytes: draft.blob.size, width: draft.width, height: draft.height }
+      }], false);
+      state.replyTo = null;
+      state.draftImage = null;
+      state.imgBusy = false;
+      $("chatInput").placeholder = "대장님, 지시를 한 줄로";
+      renderDraft();
+      renderReply();
+      renderFeed();
+      renderAgents();
+      renderBadges();
+      toast("사진을 보냈어요");
+      syncMailbox();
+      return true;
+    }).catch(function (err) {
+      toast("사진 전송 실패: " + (err.message || err));
+      return false;
+    });
+  }
+
+  function loadImageSoon(id) {
+    if (!state.conn || !id) return;
+    if (imageEntries[id]) return;
+    imageEntries[id] = { pending: true };
+    imageQueue.push(id);
+    pumpImageQueue();
+  }
+
+  function pumpImageQueue() {
+    if (imageWorking || !state.conn) return;
+    var id = imageQueue.shift();
+    if (id == null) return;
+    imageWorking = true;
+    fetch("/r/" + encodeURIComponent(state.conn.room) + "/image/" + id, {
+      headers: { "X-Mailbox-Key": state.conn.key },
+      credentials: "omit",
+      cache: "no-store"
+    }).then(function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      var type = res.headers.get("content-type") || "";
+      if (!/^image\/(png|jpeg|webp)/i.test(type)) throw new Error("image_invalid");
+      return res.blob();
+    }).then(function (blob) {
+      var entry = imageEntries[id];
+      if (!entry) return;
+      entry.pending = false;
+      entry.url = URL.createObjectURL(blob);
+      paintImage(id);
+    }).catch(function () {
+      var entry = imageEntries[id];
+      if (!entry) return;
+      entry.pending = false;
+      entry.failed = true;
+      paintImage(id);
+    }).then(function () {
+      imageWorking = false;
+      setTimeout(pumpImageQueue, 200);
+    });
+  }
+
+  function paintImage(id) {
+    var entry = imageEntries[id];
+    if (!entry) return;
+    var nodes = document.querySelectorAll('.msg-photo[data-image-id="' + id + '"]');
+    for (var i = 0; i < nodes.length; i++) {
+      var btn = nodes[i];
+      var img = btn.querySelector("img");
+      var retry = btn.parentNode ? btn.parentNode.querySelector(".photo-retry") : null;
+      if (entry.url && img) {
+        img.src = entry.url;
+        img.alt = img.alt || "첨부 사진";
+        img.removeAttribute("aria-hidden");
+        btn.classList.remove("loading");
+        btn.hidden = false;
+      }
+      if (entry.failed) btn.hidden = true;
+      if (retry) retry.hidden = !entry.failed;
+    }
+  }
+
+  function releaseImage(id) {
+    var entry = imageEntries[id];
+    if (!entry) return;
+    if (entry.url) URL.revokeObjectURL(entry.url);
+    delete imageEntries[id];
+  }
+
+  function keepImages() {
+    var live = {};
+    for (var i = 0; i < state.messages.length; i++) {
+      if (state.messages[i].image) live[state.messages[i].id] = true;
+    }
+    Object.keys(imageEntries).forEach(function (key) {
+      if (!live[Number(key)]) releaseImage(Number(key));
+    });
+  }
+
+  function clearImages() {
+    imageQueue.length = 0;
+    imageWorking = false;
+    Object.keys(imageEntries).forEach(function (key) { releaseImage(Number(key)); });
+  }
+
+  function buildPhoto(m) {
+    var frame = el("div", "msg-photo-frame");
+    var caption = m.text || "사진";
+    var ratio = Math.min(1, 280 / Math.max(1, m.image.width), 300 / Math.max(1, m.image.height));
+    var w = Math.max(1, Math.round(m.image.width * ratio));
+    var h = Math.max(1, Math.round(m.image.height * ratio));
+    var btn = el("button", "msg-photo loading");
+    btn.type = "button";
+    btn.setAttribute("data-image-id", String(m.id));
+    btn.setAttribute("aria-label", shorten(caption, 30) + " 크게 보기");
+    btn.style.width = w + "px";
+    btn.style.height = h + "px";
+    var img = document.createElement("img");
+    img.width = w;
+    img.height = h;
+    img.alt = "";
+    img.setAttribute("aria-hidden", "true");
+    btn.appendChild(img);
+    var retry = el("button", "photo-retry", "사진을 불러오지 못했어요 · 다시 시도");
+    retry.type = "button";
+    retry.hidden = true;
+    retry.addEventListener("click", function () {
+      releaseImage(m.id);
+      loadImageSoon(m.id);
+      retry.hidden = true;
+      btn.hidden = false;
+    });
+    btn.addEventListener("click", function () {
+      var entry = imageEntries[m.id];
+      if (entry && entry.url) openPhoto(m, entry.url);
+    });
+    frame.append(btn, retry);
+    var entry = imageEntries[m.id];
+    if (entry && entry.url) {
+      img.src = entry.url;
+      img.alt = caption;
+      img.removeAttribute("aria-hidden");
+      btn.classList.remove("loading");
+    } else if (entry && entry.failed) {
+      btn.hidden = true;
+      retry.hidden = false;
+    } else if (photoObserver) {
+      photoObserver.observe(btn);
+    } else {
+      loadImageSoon(m.id);
+    }
+    return frame;
+  }
+
+  function openPhoto(m, url) {
+    var dialog = $("photoDialog");
+    var mime = m.image && m.image.mime ? m.image.mime : "image/jpeg";
+    var suffix = mime === "image/jpeg" ? "jpg" : mime.slice(6);
+    $("photoBig").src = url;
+    $("photoBig").alt = m.text || "첨부 사진";
+    $("photoCap").textContent = (m.text ? m.text + " · " : "") + clockOf(m.created_at) + (m.image ? " · " + formatBytes(m.image.bytes) : "");
+    var save = $("photoSave");
+    save.href = url;
+    save.download = "uguri-photo-" + m.id + "." + suffix;
+    if (dialog && typeof dialog.showModal === "function" && !dialog.open) dialog.showModal();
+  }
+
+  /* ---------- 회의실: AI 부르기 (v21) ---------- */
+  function selectedCall() {
+    return AGENTS.filter(function (a) { return !!state.callSel[a.id]; });
+  }
+
+  function renderCallSheet() {
+    var wrap = $("callChips");
+    wrap.replaceChildren();
+    AGENTS.forEach(function (a) {
+      var on = !!state.callSel[a.id];
+      var chip = el("button", "call-chip" + (on ? " sel" : ""));
+      chip.type = "button";
+      chip.setAttribute("data-call", a.id);
+      chip.setAttribute("aria-pressed", on ? "true" : "false");
+      var av = el("span", "call-av", a.emoji);
+      av.style.background = a.color;
+      chip.appendChild(av);
+      if (a.id === "uguri") chip.appendChild(el("span", "call-crown", "👑"));
+      chip.appendChild(el("span", "call-name", a.name));
+      chip.addEventListener("click", function () {
+        if (state.callSel[a.id]) delete state.callSel[a.id];
+        else state.callSel[a.id] = true;
+        renderCallSheet();
+      });
+      wrap.appendChild(chip);
+    });
+    var picked = selectedCall().length;
+    $("callCount").textContent = picked ? picked + "명 선택" : "부를 팀원을 골라 주세요";
+    var all = picked === AGENTS.length;
+    $("callAll").textContent = "모두";
+    $("callAll").setAttribute("aria-pressed", all ? "true" : "false");
+    $("callAll").setAttribute("aria-label", all ? "모두 해제" : "모두 선택");
+    $("callGo").textContent = "부르기";
+  }
+
+  function insertIntoComposer(text) {
+    var input = $("chatInput");
+    var current = input.value.replace(/\s+$/, "");
+    input.value = current ? current + " " + text : text;
+    input.focus();
+    try { input.setSelectionRange(input.value.length, input.value.length); } catch (e) { /* noop */ }
+  }
+
+  function mentionsOf(list) {
+    return list.map(function (a) { return "@" + a.name; }).join(" ");
+  }
+
+  function openCall() {
+    closeSheet("menuBackdrop");
+    renderCallSheet();
+    openSheet("callBackdrop");
+  }
+
+  function callSelectedNow() {
+    var picked = selectedCall();
+    if (!picked.length) {
+      toast("부를 팀원을 먼저 골라 주세요");
+      return;
+    }
+    closeSheet("callBackdrop");
+    insertIntoComposer(mentionsOf(picked));
+    toast(picked.length + "명을 불렀어요 · 지시를 한 줄 더해 보세요");
+  }
+
+  function renderRelayChips() {
+    var wrap = $("relayChips");
+    wrap.replaceChildren();
+    AGENTS.forEach(function (a) {
+      var on = state.relayFor === a.id;
+      var chip = el("button", "relay-chip" + (on ? " sel" : ""));
+      chip.type = "button";
+      chip.setAttribute("data-relay", a.id);
+      chip.setAttribute("aria-pressed", on ? "true" : "false");
+      var av = el("span", "relay-av", a.emoji);
+      av.style.background = a.color;
+      chip.append(av, document.createTextNode(a.name));
+      chip.addEventListener("click", function () {
+        state.relayFor = on ? null : a.id;
+        renderRelayChips();
+      });
+      wrap.appendChild(chip);
+    });
+  }
+
+  function renderRelayCount() {
+    var n = $("relayText").value.length;
+    $("relayCount").textContent = n.toLocaleString("ko-KR") + " / 1800";
+  }
+
+  function openRelay() {
+    state.relayFor = null;
+    $("relayText").value = "";
+    $("relayErr").classList.remove("show");
+    renderRelayChips();
+    renderRelayCount();
+    closeSheet("callBackdrop");
+    openSheet("relayBackdrop");
+  }
+
+  function relayAnswer() {
+    var body = $("relayText").value.trim();
+    var err = $("relayErr");
+    if (!body) {
+      err.textContent = "옮길 답을 붙여넣어 주세요.";
+      err.classList.add("show");
+      return;
+    }
+    err.classList.remove("show");
+    var who = null;
+    for (var i = 0; i < AGENTS.length; i++) if (AGENTS[i].id === state.relayFor) who = AGENTS[i];
+    var text = "[답 옮기기" + (who ? " · @" + who.name : "") + "]\n" + body;
+    var btn = $("relaySend");
+    btn.disabled = true;
+    sendText(text, null).then(function (ok) {
+      btn.disabled = false;
+      if (!ok) return;
+      closeSheet("relayBackdrop");
+      $("relayText").value = "";
+      state.relayFor = null;
+      renderRelayChips();
+      renderRelayCount();
+    });
+  }
+
+  function memoFromComposer() {
+    var value = $("chatInput").value.trim();
+    if (!value) {
+      toast("메모 탭에서 길게 적을 수 있어요");
+      setTab("memo");
+      return;
+    }
+    upsertMemo(value, "personal");
+    $("chatInput").value = "";
+    toast("메모에 담아뒀어요");
+  }
+
+  function openComposerMenu() {
+    var list = $("menuList");
+    list.replaceChildren();
+    [
+      { ico: "📷", name: "사진 첨부", sub: "회의실에 사진과 한 줄 설명을 올려요", run: openPhotoPicker },
+      { ico: "📢", name: "AI 부르기", sub: "부를 팀원을 골라 멘션을 넣어요", run: openCall },
+      { ico: "📁", name: "메모에 담기", sub: "입력창 글을 메모 탭에 저장해요", run: memoFromComposer }
+    ].forEach(function (item) {
+      var row = el("button", "menu-item");
+      row.type = "button";
+      var main = el("span", "menu-main");
+      main.appendChild(el("span", "menu-name", item.name));
+      main.appendChild(el("span", "menu-sub", item.sub));
+      row.append(el("span", "menu-ico", item.ico), main);
+      row.addEventListener("click", function () {
+        closeSheet("menuBackdrop");
+        item.run();
+      });
+      list.appendChild(row);
+    });
+    openSheet("menuBackdrop");
   }
 
   /* ---------- map ---------- */
@@ -594,9 +1093,7 @@
       syncZoneFilter();
       renderAgents();
       setTab("chat");
-      var input = $("chatInput");
-      input.value = "@" + a.name + " ";
-      input.focus();
+      insertIntoComposer("@" + a.name);
       toast("@" + a.name + " 호출을 입력창에 넣었어요");
     });
     actions.appendChild(callNow);
@@ -661,6 +1158,7 @@
     var feed = $("feed");
     var stayAtBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 90;
     feed.replaceChildren();
+    if (photoObserver) photoObserver.disconnect();
     renderReply();
 
     if (!state.conn) {
@@ -744,10 +1242,13 @@
         var target = null;
         for (var i = 0; i < state.messages.length; i++) if (state.messages[i].id === m.reply_to) { target = state.messages[i]; break; }
         var q = el("span", "quote");
-        q.append(el("b", "", "↩ " + (target ? target.sender : "이전 글") + " · "), document.createTextNode(shorten(target ? target.text : "원문", 40)));
+        var quoted = target ? (target.text || (target.image ? "📷 사진" : "원문")) : "원문";
+        q.append(el("b", "", "↩ " + (target ? target.sender : "이전 글") + " · "), document.createTextNode(shorten(quoted, 40)));
         text.appendChild(q);
       }
-      text.appendChild(document.createTextNode(m.text || "(내용 없음)"));
+      if (m.image) text.appendChild(buildPhoto(m));
+      if (m.text) text.appendChild(document.createTextNode(m.text));
+      else if (!m.image) text.appendChild(document.createTextNode("(내용 없음)"));
       body.appendChild(text);
 
 
@@ -758,6 +1259,7 @@
     var meta = $("chatMetaLeft");
     var unread = unreadCount();
     meta.textContent = "메시지 " + state.messages.length + " · 새 글 " + unread + " · 마지막 확인 " + (state.lastSync ? clockOf(state.lastSync) : "—");
+    keepImages();
     if (stayAtBottom) feed.scrollTop = feed.scrollHeight;
   }
 
@@ -841,7 +1343,7 @@
       if (a) { av.textContent = a.emoji; av.style.background = a.color; } else { av.textContent = "💬"; av.style.background = "#8a8272"; }
       var right = el("div", "");
       right.appendChild(el("div", "bmeta", (a ? a.name : m.sender) + " · " + timeAgo(m.created_at)));
-      right.appendChild(el("div", "btxt", m.text || ""));
+      right.appendChild(el("div", "btxt", m.text || (m.image ? "📷 사진" : "")));
       item.append(av, right);
       item.addEventListener("click", function () {
         state.chatZone = a ? a.zone : "all";
@@ -929,7 +1431,7 @@
     var recent = [];
     state.messages.slice(-4).forEach(function (m) {
       var a = agentOf(m.sender);
-      recent.push({ at: m.created_at, ico: a ? a.emoji : "💬", text: (a ? a.name : m.sender) + " · " + shorten(m.text, 40) });
+      recent.push({ at: m.created_at, ico: a ? a.emoji : "💬", text: (a ? a.name : m.sender) + " · " + shorten(m.text || (m.image ? "📷 사진" : ""), 40) });
     });
     state.memos.slice(0, 3).forEach(function (m) {
       recent.push({ at: m.updatedAt || m.at, ico: "📁", text: "메모 · " + shorten(m.text, 34) });
@@ -1306,13 +1808,45 @@
     $("chatInput").addEventListener("keydown", function (e) {
       if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submitChat(); }
     });
-    $("btnComposerMenu").addEventListener("click", function () {
-      var v = $("chatInput").value.trim();
-      if (!v) { toast("메모 탭에서 길게 적을 수 있어요"); setTab("memo"); return; }
-      upsertMemo(v, "personal");
-      $("chatInput").value = "";
-      toast("메모에 담아뒀어요");
+    $("chatInput").addEventListener("paste", function (e) {
+      var files = e.clipboardData && e.clipboardData.files ? e.clipboardData.files : [];
+      var file = null;
+      for (var i = 0; i < files.length; i++) {
+        if (files[i].type && files[i].type.indexOf("image/") === 0) { file = files[i]; break; }
+      }
+      if (!file) return;
+      e.preventDefault();
+      choosePhoto(file);
     });
+    $("btnComposerMenu").addEventListener("click", openComposerMenu);
+    $("btnCallAi").addEventListener("click", openCall);
+    $("photoInput").addEventListener("change", function () {
+      var file = this.files && this.files[0];
+      this.value = "";
+      if (file) choosePhoto(file);
+    });
+    $("draftRemove").addEventListener("click", function () {
+      setDraftImage(null);
+      $("chatInput").focus();
+    });
+    $("menuClose").addEventListener("click", function () { closeSheet("menuBackdrop"); });
+    $("menuBackdrop").addEventListener("click", function (e) { if (e.target === this) closeSheet("menuBackdrop"); });
+    $("callClose").addEventListener("click", function () { closeSheet("callBackdrop"); });
+    $("callBackdrop").addEventListener("click", function (e) { if (e.target === this) closeSheet("callBackdrop"); });
+    $("callAll").addEventListener("click", function () {
+      var all = selectedCall().length === AGENTS.length;
+      state.callSel = {};
+      if (!all) AGENTS.forEach(function (a) { state.callSel[a.id] = true; });
+      renderCallSheet();
+    });
+    $("callGo").addEventListener("click", callSelectedNow);
+    $("callRelay").addEventListener("click", openRelay);
+    $("relayClose").addEventListener("click", function () { closeSheet("relayBackdrop"); });
+    $("relayBackdrop").addEventListener("click", function (e) { if (e.target === this) closeSheet("relayBackdrop"); });
+    $("relayText").addEventListener("input", renderRelayCount);
+    $("relaySend").addEventListener("click", relayAnswer);
+    $("photoClose").addEventListener("click", function () { $("photoDialog").close(); });
+    $("photoDialog").addEventListener("click", function (e) { if (e.target === this) this.close(); });
 
     $("memoScope").addEventListener("click", function (e) {
       var btn = e.target.closest("[data-scope]");
@@ -1397,6 +1931,9 @@
       state.retryUntil = 0;
       if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
       localIds = {};
+      clearImages();
+      setDraftImage(null);
+      state.imgBusy = false;
       var rememberReset = $("srvRemember");
       if (rememberReset) rememberReset.checked = true;
       closeSheet("serverBackdrop");
@@ -1422,7 +1959,7 @@
 
     document.addEventListener("keydown", function (e) {
       if (e.key !== "Escape") return;
-      ["agentBackdrop", "serverBackdrop", "bellBackdrop"].forEach(function (id) {
+      ["agentBackdrop", "serverBackdrop", "bellBackdrop", "menuBackdrop", "callBackdrop", "relayBackdrop"].forEach(function (id) {
         if (!$(id).hidden) closeSheet(id);
       });
     });
@@ -1435,14 +1972,16 @@
   function submitChat() {
     var input = $("chatInput");
     var text = input.value.trim();
-    if (!text) return;
+    var draft = state.draftImage;
+    if (state.imgBusy) { toast("사진을 준비하는 중이에요"); return; }
+    if (!draft && !text) return;
     var reply = state.replyTo ? state.replyTo.id : null;
-    input.value = "";
     var btn = $("btnSend");
     btn.disabled = true;
-    sendText(text, reply).then(function (ok) {
+    var sent = draft ? sendImage(draft, text, reply) : sendText(text, reply);
+    sent.then(function (ok) {
       btn.disabled = false;
-      if (!ok) input.value = text;
+      if (ok) input.value = "";
     });
   }
 
@@ -1472,6 +2011,7 @@
     loadMemos();
     renderMemos();
     syncScope();
+    renderDraft();
     fitHeaderVar();
     window.addEventListener("resize", fitHeaderVar);
     bind();
