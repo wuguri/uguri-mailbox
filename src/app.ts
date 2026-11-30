@@ -463,6 +463,30 @@ interface Message {
   image?: { mime: string; bytes: number; width: number; height: number };
 }
 
+/** Cost of one reader list (a room's seats), charged with the page it arrives with. */
+const RECEIPT_ROWS = 16;
+
+/** Who has read up to which message, for the small "읽음" line under a person's question in the office (v28).
+ * Displayable fields only: the room already shows each seat's name, kind and avatar, and message ids are the
+ * room's own. Key hash, key epoch, tickets and read guards are never selected here. */
+export interface ReadReceipt {
+  id: string;
+  name: string;
+  kind: string;
+  ai_type: string | null;
+  last_read_id: number;
+  last_read_at: number | null;
+}
+
+/** Seats that can appear as readers: everyone in the room except the person's own seat (`is_owner=1`, the sender
+ * of the messages the line sits under) and any revoked key. */
+export function readReceiptStatement(db: D1Database, roomId: string) {
+  return db.prepare(
+    "SELECT id,name,kind,ai_type,last_read_id,last_read_at FROM participants" +
+      " WHERE room_id=? AND revoked=0 AND is_owner=0 ORDER BY created_at,rowid",
+  ).bind(roomId);
+}
+
 /** Reads a page, then in ONE batch issues a ticket and moves the read position, both only while the
  * credential is still live. A revoke that commits first yields 403 and nothing is returned; the read position
  * moves only together with a successful ticket, so a failed read can be repeated with the same `since`. */
@@ -472,7 +496,8 @@ export async function readWithTicket(
   since: number | null,
   withTicket = true,
   before?: number,
-): Promise<[Message[], boolean, string, QuestionState[], RelayTurn[], number, number | null]> {
+  receipts = false,
+): Promise<[Message[], boolean, string, QuestionState[], RelayTurn[], number, number | null, ReadReceipt[]]> {
   const resume = who.scan_next_rev === who.retention_rev && who.scan_next_id > who.last_read_id ? who.scan_next_id : 0;
   const requestedStart = before ?? since ?? Math.max(who.last_read_id, resume);
   const now = nowSeconds();
@@ -550,7 +575,7 @@ export async function readWithTicket(
   statements.push(requireSql(db, "forbidden", STILL_VALID, who.id, who.key_hash, who.key_epoch));
   const costForReads = pollCharge(active_spaces, meta.rows_read + (checkLive ? active_spaces + 2 : 0) +
     (cooling ? 2 : 0) + (catchingUp ? 3 : 0) +
-    (context?.rows ?? 0) + (relay ? RELAY_ROWS : 0));
+    (context?.rows ?? 0) + (relay ? RELAY_ROWS : 0) + (receipts ? RECEIPT_ROWS : 0));
   const readCost = storedTicket ? Math.max(costForReads, 16) : costForReads;
   const scope = who.space_id ? spaceLimit(db, who.space_id, now, Boolean(who.space_guard), readCost, STOP_TRAFFIC, allocation) : null;
   if (!scope) statements.push(budgetGuard(db, dayStart(), STOP_TRAFFIC, readCost));
@@ -609,6 +634,7 @@ export async function readWithTicket(
   const turnIndex = relay ? statements.push(
     relayTurns(db, who.room_id, who.id, cutoff),
   ) - 1 : -1;
+  const receiptIndex = receipts ? statements.push(readReceiptStatement(db, who.room_id)) - 1 : -1;
   let resultsByStatement;
   try {
     resultsByStatement = await db.batch(statements);
@@ -646,7 +672,11 @@ export async function readWithTicket(
   const ticket = reusable
     ? await reusableTicket(env.SOURCE_HASH_KEY!, { ...who, ticket_generation: generation ?? who.ticket_generation }, now)
     : storedTicket;
-  return [page, more, ticket, questions, turns, next, previous];
+  const readers = ((resultsByStatement[receiptIndex]?.results ?? []) as ReadReceipt[]).map((r) => ({
+    id: r.id, name: r.name, kind: r.kind, ai_type: r.ai_type,
+    last_read_id: r.last_read_id, last_read_at: r.last_read_at,
+  }));
+  return [page, more, ticket, questions, turns, next, previous, readers];
 }
 
 function sendAdmission(env: Env, who: Participant, now: number, day: number, estimatedWrites: number) {
@@ -958,12 +988,15 @@ async function participantRoute(request: Request, env: Env, url: URL, roomId: st
     try {
       const who = await authenticate(env, request, roomId, keyFrom(request, url), "read", true);
       refuseAddressKey(who, url);
-      const [messages, more, ticket, questions, turns, next] = await readWithTicket(env, who, sinceOf(url),
-        !request.headers.has("x-mailbox-key"));
+      // Read receipts (v28): the office draws the "누가 읽었는지" line under the messages 희중 님이 sends. The list is
+      // room-visible seat state (name, kind, read position) and never carries key material.
+      const [messages, more, ticket, questions, turns, next, , reads] = await readWithTicket(
+        env, who, sinceOf(url), !request.headers.has("x-mailbox-key"), undefined, true);
       return json({
         notice: TRUST_NOTICE.join(" "),
         room: { name: who.room_name },
         me: { name: who.name, kind: who.kind },
+        reads,
         messages: messages.map((m) => ({
           id: m.id,
           sender: m.sender,

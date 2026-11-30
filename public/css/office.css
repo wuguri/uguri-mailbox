@@ -1123,3 +1123,11 @@ body.no-motion *, body.no-motion *::before, body.no-motion *::after { animation:
 
 .fld-hint { margin: -2px 0 2px; font-size: 9.5px; font-weight: 700; color: var(--brown); line-height: 1.5; word-break: keep-all; }
 .pending-src { font-size: 9px; font-weight: 800; color: var(--muted); margin-top: 5px; }
+
+/* ---------- v28 — 내 질문·지시 아래 작은 읽음 표시 ---------- */
+.mread {
+  margin: 3px 0 0 3px; max-width: 100%;
+  font-size: 9.5px; font-weight: 700; line-height: 1.55; letter-spacing: -0.01em;
+  color: var(--muted); white-space: normal; word-break: keep-all; overflow-wrap: anywhere;
+}
+.mread.idle { opacity: 0.66; font-weight: 600; }

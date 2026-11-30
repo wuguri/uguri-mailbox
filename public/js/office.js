@@ -64,6 +64,7 @@
     roomName: "",
     meName: "",
     messages: [],
+    reads: [],
     next: 0,
     loading: false,
     lastSync: 0,
@@ -524,6 +525,7 @@
     $("keyInput").value = "";
     closeSheet("serverBackdrop");
     state.messages = [];
+    state.reads = [];
     state.next = 0;
     state.lastSync = 0;
     state.error = "";
@@ -654,6 +656,7 @@
       state.roomName = (data.room && data.room.name) || state.roomName;
       if (state.roomName) writePref(LS.room, state.roomName);
       state.meName = (data.me && data.me.name) || state.meName;
+      state.reads = Array.isArray(data.reads) ? data.reads : state.reads;
       mergeMessages(data.messages, first);
       if (typeof data.next === "number" && data.next > state.next) state.next = data.next;
       state.retryUntil = 0;
@@ -688,11 +691,12 @@
     if (!state.conn) return;
     try {
       var list = state.messages.slice(-60).map(function (m) {
-        var item = { id: m.id, sender: m.sender, text: m.text, created_at: m.created_at, reply_to: m.reply_to };
+        var item = { id: m.id, sender: m.sender, sender_kind: m.sender_kind, text: m.text, created_at: m.created_at, reply_to: m.reply_to };
         if (m.image) item.image = { mime: m.image.mime, bytes: m.image.bytes, width: m.image.width, height: m.image.height };
         return item;
       });
-      writePref(LS.cache, JSON.stringify({ room: state.conn.room, at: nowSec(), messages: list }));
+      /* v28 — 누가 어디까지 읽었는지도 함께 저장해, 다시 열었을 때 마지막으로 확인한 읽음 표시가 남아 있게 해요. */
+      writePref(LS.cache, JSON.stringify({ room: state.conn.room, at: nowSec(), reads: (state.reads || []).slice(0, 24), messages: list }));
     } catch (e) { /* quota */ }
   }
 
@@ -719,6 +723,41 @@
   var localIds = {};
   function isMine(m) {
     return m.sender === "주인님" || m.sender === "나" || !!localIds[m.id];
+  }
+
+  /* ---------- 읽음 표시 (v28) ---------- */
+  /* 서버가 내려준 참가자별 읽기 위치(last_read_id)로 '내 질문을 누가 읽었는지'를 계산해요.
+     방장 자리(is_owner=1)는 서버 목록에서 빼고 오므로 여기서 다시 거르지 않아도 되고,
+     글쓴이 본인도 같은 이름으로 한 번 더 걸러요. */
+  function readersOf(m) {
+    var list = state.reads || [];
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      if (!r || !r.name || r.name === m.sender) continue;
+      if (Number(r.last_read_id) < m.id) continue;
+      if (m.created_at && Number(r.last_read_at) < Number(m.created_at)) continue;
+      out.push(r);
+    }
+    return out;
+  }
+
+  function readLine(m) {
+    var read = readersOf(m);
+    var line = el("div", "mread" + (read.length ? "" : " idle"));
+    if (!read.length) {
+      line.textContent = "👀 아직 읽은 AI 없음";
+      return line;
+    }
+    var names = read.map(function (r) {
+      var a = agentOf(r.name);
+      return (a ? a.emoji + " " : "") + r.name;
+    });
+    var shown = names.length > 3
+      ? names.slice(0, 3).join(" · ") + " 외 " + (names.length - 3) + "명"
+      : names.join(" · ");
+    line.textContent = "👀 " + shown + " 읽음";
+    return line;
   }
 
   function sendText(text, replyTo) {
@@ -1723,6 +1762,7 @@
       if (m.text) text.appendChild(document.createTextNode(m.text));
       else if (!m.image) text.appendChild(document.createTextNode("(내용 없음)"));
       body.appendChild(text);
+      if (mine || m.sender_kind === "human") body.appendChild(readLine(m));
 
 
       row.append(av, body);
@@ -3290,6 +3330,7 @@
     var cached = readCache();
     if (state.conn && cached && cached.room === state.conn.room) {
       state.messages = cached.messages;
+      state.reads = Array.isArray(cached.reads) ? cached.reads : [];
       var maxCached = 0;
       cached.messages.forEach(function (m) { if (m.id > maxCached) maxCached = m.id; });
       state.next = maxCached;

@@ -70,6 +70,10 @@ type Reply = {
     last_seen_at: number | null;
   }[];
   messages: { id: number; text: string; participant_id: string; relayed_for: string | null; relay_label: string | null }[];
+  reads: {
+    id: string; name: string; kind: string; ai_type: string | null;
+    last_read_id: number; last_read_at: number | null;
+  }[];
   me: { id: string; name: string; kind: string };
   image: { mime: string; bytes: number; width: number; height: number };
 };
@@ -2033,5 +2037,48 @@ describe("owner seat office sign-in (v23)", () => {
     expect(served.headers.get("content-type")).toBe("image/png");
     const page = await ok(call(`/r/${r.room_id}/messages`, "GET", mine.key, undefined, uploads));
     expect(page.messages.at(-1)).toMatchObject({ text: "오피스 사진", image: { mime: "image/png", width: 3, height: 2 } });
+  });
+});
+
+describe("office read receipts (v28)", () => {
+  const ownerSeat = async (roomId: string, spaceKey: string) =>
+    (await ok(call(`/api/rooms/${roomId}/participants`, "GET", spaceKey))).participants.find((row) => row.is_owner)!;
+  const reissueOwner = (roomId: string, pid: string, spaceKey: string) =>
+    ok(call(`/api/rooms/${roomId}/participants/${pid}/reissue`, "POST", spaceKey, { delivery: "header" }));
+
+  it("tells the office which seats read a message, without key material", async () => {
+    const s = await ok(signup());
+    const r = await room(s.key);
+    const pickle = await member(r.room_id, s.key, "피클");
+    const gemini = await member(r.room_id, s.key, "제미나이");
+    const owner = await ownerSeat(r.room_id, s.key);
+    const mine = await reissueOwner(r.room_id, owner.participant_id, s.key);
+
+    const asked = await ok(call(`/r/${r.room_id}/send`, "POST", mine.key, { text: "@피클 이거 읽었어?" }));
+    const before = await ok(call(`/r/${r.room_id}/messages?since=0`, "GET", mine.key));
+    // 방장 자리(사람)는 읽은 사람 목록에서 빠지고, 아직 아무도 읽지 않았으면 위치는 0이다.
+    expect(before.reads.map((x) => x.name).sort()).toEqual(["제미나이", "피클"]);
+    expect(before.reads.every((x) => x.last_read_id === 0)).toBe(true);
+
+    // 피클만 읽으면 피클만 그 글을 읽은 것으로 나온다.
+    await ok(call(`/r/${r.room_id}/messages?since=0`, "GET", pickle.key));
+    const after = await ok(call(`/r/${r.room_id}/messages?since=0`, "GET", mine.key));
+    expect(after.reads.find((x) => x.name === "피클")!.last_read_id).toBeGreaterThanOrEqual(asked.id);
+    // 읽은 시각(초)도 함께 오고, 그 글이 만들어진 뒤다.
+    const pickleRead = await db.prepare("SELECT last_read_at FROM participants WHERE id=?").bind(pickle.participant_id)
+      .first<number>("last_read_at");
+    expect(after.reads.find((x) => x.name === "피클")!.last_read_at).toBe(pickleRead);
+    expect(after.reads.find((x) => x.name === "제미나이")!.last_read_id).toBe(0);
+    expect(after.reads.some((x) => x.name === owner.name)).toBe(false);
+    expect(after.reads.find((x) => x.name === "피클")!.kind).toBe("assistant");
+    // 화면에 그릴 값만 담는다: 열쇠·해시·에폭·티켓은 절대 없다.
+    for (const row of after.reads) {
+      expect(Object.keys(row).sort()).toEqual(["ai_type", "id", "kind", "last_read_at", "last_read_id", "name"]);
+    }
+    expect(JSON.stringify(after.reads)).not.toMatch(/amk_|key_hash|key_epoch|ticket/);
+
+    // /api 경로(우편함 앱)도 같은 목록을 준다.
+    const viaApi = await ok(call(`/api/rooms/${r.room_id}/messages?since=0`, "GET", mine.key));
+    expect(viaApi.reads.map((x) => x.name).sort()).toEqual(["제미나이", "피클"]);
   });
 });

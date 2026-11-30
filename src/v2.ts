@@ -215,7 +215,8 @@ async function messages(request: Request, env: Env, url: URL, room: string, body
         ((latest !== null || before !== null) && (who.kind !== "human" || url.searchParams.has("since"))) ||
         (latest !== null && before !== null)) throw new Refused("since_invalid");
     const boundary = latest === "1" ? Number.MAX_SAFE_INTEGER : before === null ? undefined : Number(before);
-    const [page, more, , questions, turns, next, previous] = await readWithTicket(env, who, sinceOf(url), false, boundary);
+    const [page, more, , questions, turns, next, previous, reads] = await readWithTicket(
+      env, who, sinceOf(url), false, boundary, true);
     return json({
       room: { id: room, name: who.room_name, image_revision: who.image_revision },
       retention_days: who.retention_days,
@@ -228,6 +229,7 @@ async function messages(request: Request, env: Env, url: URL, room: string, body
       more,
       next,
       ...(boundary !== undefined ? { previous } : {}),
+      reads,
       questions,
       relay_turns: turns,
       messages: page.map(({ body, ...m }) => ({
