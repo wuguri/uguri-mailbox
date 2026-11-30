@@ -749,14 +749,14 @@
       line.textContent = "👀 아직 읽은 AI 없음";
       return line;
     }
+    /* v29 — 읽은 AI를 '외 N명'으로 줄이지 않고 전원 이름을 보여줘요.
+       이름 사이는 줄바꿈되고, 아이콘과 이름 사이는 끊기지 않도록 묶어 둡니다. */
     var names = read.map(function (r) {
       var a = agentOf(r.name);
-      return (a ? a.emoji + " " : "") + r.name;
+      return (a ? a.emoji + "\u00A0" : "") + r.name;
     });
-    var shown = names.length > 3
-      ? names.slice(0, 3).join(" · ") + " 외 " + (names.length - 3) + "명"
-      : names.join(" · ");
-    line.textContent = "👀 " + shown + " 읽음";
+    line.textContent = "👀 " + names.join(" · ") + " 읽음";
+    line.title = names.join(", ");
     return line;
   }
 

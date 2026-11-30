@@ -1125,9 +1125,11 @@ body.no-motion *, body.no-motion *::before, body.no-motion *::after { animation:
 .pending-src { font-size: 9px; font-weight: 800; color: var(--muted); margin-top: 5px; }
 
 /* ---------- v28 — 내 질문·지시 아래 작은 읽음 표시 ---------- */
+/* v29 — 읽은 AI 전원 이름(외 N명 없음). 좁은 폭에서도 말풍선 아래에서 자연스럽게 줄바꿈. */
 .mread {
-  margin: 3px 0 0 3px; max-width: 100%;
+  margin: 3px 0 0 3px; max-width: 100%; min-width: 0;
   font-size: 9.5px; font-weight: 700; line-height: 1.55; letter-spacing: -0.01em;
   color: var(--muted); white-space: normal; word-break: keep-all; overflow-wrap: anywhere;
+  display: block;
 }
 .mread.idle { opacity: 0.66; font-weight: 600; }
