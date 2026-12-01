@@ -1887,6 +1887,9 @@
     /* v27 — 인스팅트가 맡은 캠핑장 취소표 감시(시각 없이 상시). */
     { id: "instinct-camp-watch", ico: "⛺", title: "캠핑장 취소표 감시", owner: "instinct", ownerName: "인스팅트", ownerEmoji: "⚡",
       cycle: "수시 감시", desc: "12/5~6 등 광주 캠핑장 취소표가 나오면 우편함으로 바로 알려드려요.", at: -1 },
+    /* v30 — 인스팅트가 맡은 도시락반장 당일 메뉴 알림(평일 10:00). */
+    { id: "instinct-lunch-menu", ico: "🍱", title: "도시락반장 당일 메뉴 알림", owner: "instinct", ownerName: "인스팅트", ownerEmoji: "⚡",
+      cycle: "평일 10:00", desc: "도시락반장 광주본점 주간 식단표를 확인해 당일 메뉴를 알려드려요.", at: 600, days: [1, 2, 3, 4, 5] },
     { id: "night", ico: "🌙", title: "익일 스케줄 · 타임트리", owner: "uguri", ownerName: "우구리", ownerEmoji: "🦉",
       cycle: "매일 23:00", desc: "다음 날 환자 동선과 준비물을 정리해요.", at: 1380 },
     { id: "bridge", ico: "📬", title: "우편함 5분 브릿지", owner: "uguri", ownerName: "우구리", ownerEmoji: "🦉",
